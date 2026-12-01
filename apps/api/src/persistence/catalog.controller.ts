@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 成员会话、菜单权限及目录持久层。
- * [OUTPUT]: 提供目录读写与 Skill 明细导出统计接口。
- * [POS]: 在读取实名投票前验证 Skill 配置权限。
+ * [OUTPUT]: 提供目录读写、全量 Skill 导出和可见范围内的统计。
+ * [POS]: 校验配置 Skill 菜单读权限后提供导出数据。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Body, Controller, Delete, ForbiddenException, Get, Header, Headers, Param, Patch, Post, Put, UnauthorizedException } from '@nestjs/common';
@@ -11,7 +11,7 @@ import { catalogResource, PersistenceService, type CatalogViewer } from './persi
 import { PlatformDocsService } from './platform-docs.service';
 import { operationActorFrom } from './operation-log';
 import { canAccessMenu } from './rbac-store';
-import { readSkillExportStatistics } from './skill-export-statistics';
+import { readSkillExport, readSkillExportStatistics } from './skill-export-statistics';
 
 /**
  * 目录单条接口。列表只返回这一类资产；新建、修改、删除只动地址指向的那一条。
@@ -65,6 +65,16 @@ export class CatalogController {
   ) {
     const user = await this.requireMenu('skills', true, authorization, xSessionToken);
     return this.persistence.updateSkillFromSheet(id, body, user, operationActorFrom(user));
+  }
+
+  @Get('skills/export')
+  @Header('Cache-Control', 'private, no-store')
+  async exportSkills(
+    @Headers('authorization') authorization?: string,
+    @Headers('x-session-token') xSessionToken?: string,
+  ) {
+    await this.requireMenu('skills', false, authorization, xSessionToken);
+    return readSkillExport(this.prisma);
   }
 
   @Get('skills/export/statistics')

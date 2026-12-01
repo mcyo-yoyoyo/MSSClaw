@@ -247,3 +247,48 @@ test('Skill 明细：来源持久化、只读菜单授权、实名投票与三�
   assert.equal((await catalog.getOne('skills', created.id, adminAuth)).sourceLabel, '外部平台（GitHub）');
   await new AdminController(prisma).setRoleMenus('business_user', { menuIds: menus });
 });
+
+test('配置 Skill 菜单只读运营导出全目录及同一批统计，目录读取仍按归属过滤', async () => {
+  const ids = ['local', 'other-region', 'other-domain', 'private-draft'];
+  await saveSkills([
+    skill(ids[0], { ownerRegionIds: ['apac'], ownerDeptIds: ['mkt'] }),
+    skill(ids[1], { ownerRegionIds: ['europe'] }),
+    skill(ids[2], { ownerDeptIds: ['hr'] }),
+    skill(ids[3], { visibility: 'private', published: false }),
+  ]);
+  await prisma.marketEngagement.create({ data: { contentId: ids[3], downloads: 8 } });
+
+  const admin = new AdminController(prisma);
+  const role = 'capability_ops';
+  await admin.createUser({
+    name: '运营', email: 'ops@example.test', roleId: role, regionId: 'apac',
+    domainIds: ['mkt'], password: 'test-ops-pass',
+  });
+  const docs = new PlatformDocsService(prisma, { recordDailyLogin: async () => {} });
+  const login = await docs.login({ email: 'ops@example.test', password: 'test-ops-pass' });
+  const auth = `Bearer ${login.token}`;
+  const catalog = new CatalogController(new PersistenceService(prisma), docs, prisma);
+  const grants = await prisma.roleMenu.findMany({ where: { roleId: role } });
+  const grantMenus = grants.map(grant => grant.menuId);
+  const editMenus = grants.filter(grant => grant.canEdit).map(grant => grant.menuId);
+  try {
+    assert.equal(await reason(catalog.exportSkills()), '401:unauthorized');
+    assert.match(await reason(catalog.exportSkills('Bearer expired')), /^401:/);
+    await admin.setRoleMenus(role, { menuIds: [], editMenuIds: [] });
+    assert.equal(await reason(catalog.exportSkills(auth)), '403:menu_forbidden:skills');
+    await admin.setRoleMenus(role, { menuIds: ['skills'], editMenuIds: [] });
+    assert.equal(await reason(catalog.create('skills', skill('attempt'), auth)), '403:menu_forbidden:skills');
+
+    assert.deepEqual((await catalog.list('skills', auth)).skills.map(row => row.id), [ids[0]]);
+    assert.deepEqual(Object.keys(await catalog.skillExportStatistics(auth)), [ids[0]]);
+    const { skills, statistics } = await catalog.exportSkills(auth);
+    assert.deepEqual(skills.map(row => row.id), ids);
+    assert.deepEqual(Object.keys(statistics).sort(), [...ids].sort());
+    assert.equal(skills[3].published, false);
+    assert.equal(skills[3].visibility, 'private');
+    assert.equal(statistics[ids[3]].downloads, 8);
+    assert.equal(statistics[ids[2]].downloads, 0);
+  } finally {
+    await admin.setRoleMenus(role, { menuIds: grantMenus, editMenuIds: editMenus });
+  }
+});

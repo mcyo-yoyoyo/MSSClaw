@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 读取 HTTP 客户端配置、会话凭据与业务数据类型。
- * [OUTPUT]: 提供目录、内容与工作区数据的读写接口。
+ * [OUTPUT]: 提供目录、内容与工作区读写，以及后台 Skill 全量导出。
  * [POS]: 前端持久化 API 客户端，供状态库与后台导入导出使用。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -145,14 +145,22 @@ export interface SkillExportStatistics {
   dislikeUsers: string[];
 }
 
-/** 获取本人可维护范围内 Skill 的互动统计及当前投票人。 */
-export async function fetchSkillExportStatisticsApi(): Promise<Record<string, SkillExportStatistics>> {
-  const res = await fetch(apiUrl('/api/v1/catalog/skills/export/statistics'), {
+/** 通过配置 Skill 菜单授权获取完整导出目录及对应统计。 */
+export async function fetchSkillExportApi(): Promise<{
+  skills: PrototypeSkillSeed[];
+  statistics: Record<string, SkillExportStatistics>;
+}> {
+  const res = await fetch(apiUrl('/api/v1/catalog/skills/export'), {
     headers: apiAuthHeaders(),
     cache: 'no-store',
   });
-  if (!res.ok) throw new Error(`Skill 导出统计读取失败（HTTP ${res.status}）`);
-  return res.json();
+  if (!res.ok) throw new Error(`Skill 导出数据读取失败（HTTP ${res.status}）`);
+  const payload = await res.json();
+  const statistics = payload?.statistics;
+  if (!Array.isArray(payload?.skills) || !statistics || typeof statistics !== 'object' || Array.isArray(statistics)) {
+    throw new Error('Skill 导出响应缺少明细或统计');
+  }
+  return { skills: payload.skills, statistics };
 }
 
 export class CatalogConflictError extends Error {

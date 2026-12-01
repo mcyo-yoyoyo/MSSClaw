@@ -1,19 +1,28 @@
 /**
- * [INPUT]: 当前成员可见的 Skill、互动累计、下载事件和成员投票。
- * [OUTPUT]: readSkillExportStatistics 按 Skill ID 返回明细表统计。
- * [POS]: 后台目录导出专用，沿用目录的组织可见范围。
+ * [INPUT]: Skill 目录、互动累计、下载事件和成员投票。
+ * [OUTPUT]: readSkillExport 返回全目录与统计，readSkillExportStatistics 按成员范围返回统计。
+ * [POS]: 批量导出按清单内的 Skill ID 汇总互动。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { PrismaService } from '../prisma/prisma.service';
-import { catalogScope, type CatalogViewer } from './asset-catalog';
+import { catalogScope, readAssets, type CatalogViewer } from './asset-catalog';
 import { portalAnalyticsDateKey, shiftPortalAnalyticsDateKey } from './portal-analytics-time';
+
+export async function readSkillExport(db: PrismaService) {
+  const skills = await readAssets(db, 'skill');
+  const statistics = await statisticsForIds(db, skills.map(skill => String(skill.id)));
+  return { skills, statistics };
+}
 
 export async function readSkillExportStatistics(db: PrismaService, viewer: NonNullable<CatalogViewer>) {
   const skills = await db.skill.findMany({
     where: catalogScope('skill', viewer),
     select: { id: true },
   });
-  const ids = skills.map(skill => skill.id);
+  return statisticsForIds(db, skills.map(skill => skill.id));
+}
+
+async function statisticsForIds(db: PrismaService, ids: string[]) {
   const to = portalAnalyticsDateKey();
   const [totals, recent, votes] = await Promise.all([
     db.marketEngagement.findMany({

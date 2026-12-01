@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 读取 Skill 目录、运营统计与审核状态。
+ * [INPUT]: 读取 Skill 目录、审核状态和后台全量导出数据。
  * [OUTPUT]: 导出 SkillCenterPage，提供单条维护和批量明细交换入口。
  * [POS]: 后台 Skill 管理页。看板下方集中搜索和筛选列表。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { fetchSkillCatalogApi, fetchSkillExportStatisticsApi } from '@/api/persistenceApi';
+import { fetchSkillExportApi } from '@/api/persistenceApi';
 import { SkillBatchTransfer } from './SkillBatchTransfer';
 import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
@@ -319,9 +319,9 @@ export function SkillCenterPage({ onInvoke }: SkillCenterPageProps) {
                 onClick={async () => {
                   setExporting(true);
                   try {
-                    const [catalog, statistics] = await Promise.all([fetchSkillCatalogApi(), fetchSkillExportStatisticsApi()]);
-                    await downloadAllSkillsZip(catalog, statistics);
-                    showToast(`已导出 ${catalog.length} 个 Skill 及明细表`);
+                    const { skills: exportSkills, statistics } = await fetchSkillExportApi();
+                    await downloadAllSkillsZip(exportSkills, statistics);
+                    showToast(`已导出 ${exportSkills.length} 个 Skill 及明细表`);
                   } catch (err) {
                     showToast(err instanceof Error ? err.message : '导出失败，请重试');
                   } finally {
