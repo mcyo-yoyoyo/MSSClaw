@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 从 orgAdminApi 读取成员、角色和组织字典。
+ * [OUTPUT]: 导出 OrgMembersPage，提供成员筛选与账号维护。
+ * [POS]: 组织权限成员页，组合姓名或邮箱、角色、状态、领域和区域筛选。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CenterModal, CenterPageHeader, CenterSearchInput, StatCardGrid } from '@/components/center/CenterShell';
 import { FormField, FormInput, FormSelect, ModalActions } from '@/components/center/CenterFormFields';
@@ -50,6 +56,8 @@ export function OrgMembersPage() {
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [domainFilter, setDomainFilter] = useState('');
+  const [regionFilter, setRegionFilter] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [passwordFor, setPasswordFor] = useState<OrgMember | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -88,9 +96,11 @@ export function OrgMembersPage() {
       (m) =>
         (!q || m.name.toLowerCase().includes(q) || m.email.includes(q)) &&
         (!roleFilter || m.roleId === roleFilter) &&
-        (!statusFilter || m.status === statusFilter),
+        (!statusFilter || m.status === statusFilter) &&
+        (!domainFilter || m.domainIds.includes(domainFilter)) &&
+        (!regionFilter || m.regionId === regionFilter),
     );
-  }, [members, query, roleFilter, statusFilter]);
+  }, [members, query, roleFilter, statusFilter, domainFilter, regionFilter]);
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     try {
@@ -190,6 +200,22 @@ export function OrgMembersPage() {
           {Object.entries(STATUS_LABEL).map(([id, label]) => (
             <option key={id} value={id}>
               {label}
+            </option>
+          ))}
+        </select>
+        <select className="apple-input w-36" value={domainFilter} onChange={(e) => setDomainFilter(e.target.value)} aria-label="按领域筛选">
+          <option value="">全部领域</option>
+          {taxonomy.domains.map((domain) => (
+            <option key={domain.id} value={domain.id}>
+              {domain.name}{domain.enabled ? '' : '（已停用）'}
+            </option>
+          ))}
+        </select>
+        <select className="apple-input w-36" value={regionFilter} onChange={(e) => setRegionFilter(e.target.value)} aria-label="按区域筛选">
+          <option value="">全部区域</option>
+          {taxonomy.regions.map((region) => (
+            <option key={region.id} value={region.id}>
+              {region.name}{region.enabled ? '' : '（已停用）'}
             </option>
           ))}
         </select>

@@ -5,7 +5,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `OrgRolesPage.tsx` | 配置角色与菜单授权。可编辑用户可从列表删除关联成员数为零的角色。 |
-| `OrgMembersPage.tsx` | 展示成员列表，编辑账号、角色和归属。 |
+| `OrgMembersPage.tsx` | 组合姓名或邮箱、角色、状态、领域和区域筛选。编辑成员账号、角色和归属。 |
 | `memberImportSheet.ts` | 读取批量导入表格并生成成员导入行。 |
 | `OrgDeptsPage.tsx` | 编辑区域和领域字典。 |
 | `OrgAuditPage.tsx` | 按资产模块和操作类型查询操作日志。 |
