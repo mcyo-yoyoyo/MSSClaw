@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 门户案例、附件引用、场景环境与档案。
+ * [OUTPUT]: 案例清单、资源包及导入解析。
+ * [POS]: 在门户案例交换中保留上传原件和对应标签。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+import { readSkillHubTags } from '@/domain/skillHubTags';
 import { strToU8, zipSync, unzipSync, strFromU8 } from 'fflate';
 import type { PortalContentItem } from '@/domain/prototype/portalContent';
 import {
@@ -63,6 +70,8 @@ export function caseManifest(item: PortalContentItem) {
           dataUrl: item.previewFile.dataUrl,
           url: item.previewFile.url,
           blobId: item.previewFile.blobId,
+          hubTags: item.previewFile.hubTags,
+          tagNote: item.previewFile.tagNote,
         }
       : null,
     layoutPreviewFile: item.layoutPreviewFile
@@ -527,6 +536,8 @@ function parsePreviewFileField(
     dataUrl,
     url,
     blobId,
+    hubTags: readSkillHubTags(f.hubTags),
+    tagNote: typeof f.tagNote === 'string' ? f.tagNote : undefined,
     kind:
       f.kind === 'pdf' ||
       f.kind === 'pptx' ||

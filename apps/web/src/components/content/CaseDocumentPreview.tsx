@@ -1,4 +1,10 @@
-import { useEffect, useState } from 'react';
+/**
+ * [INPUT]: 读取案例原件、预览文件和预览权限。
+ * [OUTPUT]: 提供单份预览和可切换附件的预览列表。
+ * [POS]: 案例、Skill 和 Agent 详情共用阅读器。列表仅加载选中的文件。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+import { useEffect, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import type { PortalCasePreviewFile } from '@/domain/prototype/portalContent';
 import {
@@ -34,9 +40,11 @@ interface CaseDocumentPreviewProps {
 export function CaseDocumentPreviewList({
   files,
   policy = 'restricted',
+  renderFileDetails,
 }: {
   files: PortalCasePreviewFile[];
   policy?: DocumentPreviewPolicy;
+  renderFileDetails?: (file: PortalCasePreviewFile) => ReactNode;
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -82,6 +90,7 @@ export function CaseDocumentPreviewList({
           ))}
         </div>
       ) : null}
+      {renderFileDetails?.(activeFile)}
       <CaseDocumentPreview
         key={`${activeFile.blobId ?? activeFile.name}-${activeIndex}`}
         file={activeFile}

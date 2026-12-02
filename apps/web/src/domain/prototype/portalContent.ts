@@ -1,7 +1,14 @@
+/**
+ * [INPUT]: 组织分类与上传材料标签。
+ * [OUTPUT]: 门户案例、附件和内容目录的类型与种子。
+ * [POS]: 业务提报与门户发布共用原件引用。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+import type { AgentMaterialTags } from '@/domain/agentMaterialTags';
 import type { AssetVisibility, DeptId, PortalAssetType, RegionId } from '@/domain/orgTaxonomy';
 
 /** 案例在线预览附件（演示态可 dataUrl；API 在线时优先落盘 blob 用 url） */
-export interface PortalCasePreviewFile {
+export interface PortalCasePreviewFile extends AgentMaterialTags {
   name: string;
   mimeType: string;
   size: number;

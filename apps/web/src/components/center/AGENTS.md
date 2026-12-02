@@ -7,10 +7,12 @@
 | `CenterShell.tsx` | 提供后台页头、模态框、搜索输入框和统计卡片。 |
 | `OrgAssetFilters.tsx` | 展示资产筛选摘要、条件和归属字段。页面可在摘要右侧放置搜索框，收起条件时仍可搜索。 |
 | `CenterFormFields.tsx` | 提供各资产编辑器共用的表单字段。 |
-| `AgentEditorModal.tsx` | 创建和编辑 Agent。 |
+| `AgentEditorModal.tsx` | 编辑 Agent 基础资料、材料与版本，并提交上架审批。 |
+| `AgentRuntimeFields.tsx` | 编辑 Agent 人设、适配环境、运行入口和挂载的 Skill。 |
+| `useAgentEditorMaterials.ts` | 从案例附件与执行包提炼标签，保存原件引用并清理临时上传。 |
 | `AssetApprovalModal.tsx` | 展示资产审批请求并录入审批决定。 |
 | `AutomationEditorModal.tsx` | 创建和编辑自动化配置。 |
-| `CaseEditorModal.tsx` | 创建和编辑场景案例。 |
+| `CaseEditorModal.tsx` | 运营编辑场景案例，Agent Hub 提报从上传的原件生成标签。 |
 | `DocumentPreviewPanel.tsx` | 按文档类型展示文件预览。 |
 | `KbDocumentEditorModal.tsx` | 创建和编辑知识库文档。 |
 | `SkillEditorModal.tsx` | 编辑 Skill 资料、文件包与版本。 |

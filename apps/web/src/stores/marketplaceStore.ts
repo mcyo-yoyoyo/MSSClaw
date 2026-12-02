@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 读取资产目录、工作区连接和单条保存接口。
+ * [INPUT]: 读取资产目录、上传材料标签和工作区保存接口。
  * [OUTPUT]: 提供市场资产状态与带版本检查的 Skill 写入。
  * [POS]: 为管理页和市场视图同步目录与交互状态。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -16,6 +16,7 @@ import type {
 import type { EfficiencyCategory } from '@/domain/prototype/types';
 import { kbDocFromFile, readKbFileAsText } from '@/domain/kbUtils';
 import { parseSkillUpload } from '@/domain/skillExport';
+import { tagAgentMaterial } from '@/domain/agentMaterialTags';
 import { parseAgentUpload } from '@/domain/agentExport';
 import { parseKbDocument } from '@/api/kbClient';
 import {
@@ -150,16 +151,20 @@ interface MarketplaceState {
  * 导入的 zip 同时留档为原包：解析只取元信息，详情页的文件树与「下载原包」
  * 都需要原始字节。失败不阻断导入——元信息已经解析出来了，缺的只是文件树。
  */
-async function retainImportedPackage(file: File) {
+async function retainImportedPackage(file: File, tagMaterial = false) {
   if (!file.name.toLowerCase().endsWith('.zip')) return undefined;
   if (packageUploadSizeError(file)) return undefined;
   try {
-    const uploaded = await uploadWorkspacePackage(file);
+    const [uploaded, tags] = await Promise.all([
+      uploadWorkspacePackage(file),
+      tagMaterial ? tagAgentMaterial(file) : undefined,
+    ]);
     if (!isPackageUploadContextCurrent(uploaded)) {
       await deleteWorkspaceBlob(uploaded).catch(() => undefined);
       return undefined;
     }
     return {
+      ...tags,
       id: uploaded.id,
       url: uploaded.url,
       name: uploaded.name,
@@ -753,7 +758,7 @@ export const useMarketplaceStore = create<MarketplaceState>((set, get) => ({
       const userId = getCurrentUserId();
       const packageBlob =
         items.length > 0 && items.some((item) => !item.packageBlob)
-          ? await retainImportedPackage(file)
+          ? await retainImportedPackage(file, true)
           : undefined;
 
       for (const parsed of items) {

@@ -9,7 +9,8 @@
 | `MarketShelfPage.tsx` | 组合外部工具、内部办公及 Skill 和 Agent 货架。负责筛选、排序和卡片操作。 |
 | `MarketToolDetailModal.tsx` | 展示工具详情，按配置分别显示工具使用指导和场景使用指导。将桌面客户端启动交给[领域层](../../domain/AGENTS.md)。 |
 | `MarketDetailTabs.tsx` | 为 Skill 和目录 Agent 详情渲染文字标签、选中下划线及可选角标。各详情页提供栏目与选中状态。 |
-| `CatalogAgentDetailModal.tsx` | 标题展示 Agent 名称、可见范围和版本，侧栏提供使用和下载入口。 |
+| `CatalogAgentDetailModal.tsx` | Agent 详情默认打开案例与方案包。文件页复用 Skill 执行包文件树，版本页提供原包下载。 |
+| `CatalogAgentMaterials.tsx` | 展示上传材料的识别标签、附件预览和关联案例。原件与预览件分开选取。 |
 | `MarketAgentDetailModal.tsx` | 展示场景 Agent 的案例、演示步骤和运行入口。 |
 | `MarketSkillDetailModal.tsx` | 展示 Skill 详情，按所选版本下载资源包。 |
 | `MarketSubmitModal.tsx` | 提报外部工具和内部办公工具。 |

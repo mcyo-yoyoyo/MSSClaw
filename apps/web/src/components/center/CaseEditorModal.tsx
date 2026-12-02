@@ -1,4 +1,10 @@
-import { useEffect, useState } from 'react';
+/**
+ * [INPUT]: 门户案例、原件预览、材料标签提炼和审批。
+ * [OUTPUT]: 提供 CaseEditorModal 编辑运营内容或提报 Agent 案例。
+ * [POS]: Agent Hub 提报从上传原件提炼标签。审批通过后展示案例。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+import { useEffect, useRef, useState } from 'react';
 import { CenterModal } from '@/components/center/CenterShell';
 import {
   FormField,
@@ -15,6 +21,8 @@ import {
   type PortalContentItem,
 } from '@/domain/prototype/portalContent';
 import type { AssetVisibility, DeptId, RegionId } from '@/domain/orgTaxonomy';
+import { captureWorkspaceUploadContext } from '@/api/blobApi';
+import { tagAgentMaterial } from '@/domain/agentMaterialTags';
 import { getCurrentUserId, getCurrentUserName } from '@/domain/currentUser';
 import {
   CASE_LAYOUT_PREVIEW_ACCEPT,
@@ -110,10 +118,7 @@ interface CaseEditorModalProps {
   defaultScenarioTags?: string[];
   /** 业务提报默认选中的业务场景篮子 */
   defaultBusinessId?: BusinessScenarioId;
-  /**
-   * ops：门户运营直接保存/上架
-   * submit：业务用户提报 → 草稿 + 同一审批流
-   */
+  /** 运营直接保存，业务提报保存草稿后进入审批。 */
   variant?: 'ops' | 'submit';
   /** Agent Hub 提报案例时可关联的可见 Agent；关联后审批通过即展示在对应详情页 */
   agentOptions?: Array<{ id: string; name: string }>;
@@ -135,8 +140,16 @@ export function CaseEditorModal({
   const [form, setForm] = useState<PortalContentItem>(emptyItem());
   const [businessId, setBusinessId] = useState<BusinessScenarioId>('S1');
   const [uploading, setUploading] = useState(false);
+  const uploadGeneration = useRef(0);
+  const originalContext = useRef<(() => boolean) | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const isSubmit = variant === 'submit';
+
+  useEffect(() => {
+    originalContext.current = null;
+    setUploading(false);
+    return () => { uploadGeneration.current += 1; };
+  }, [target]);
 
   useEffect(() => {
     if (!target) return;
@@ -167,14 +180,7 @@ export function CaseEditorModal({
     setForm(normalized);
     setBusinessId(inferBusinessScenarioFromTags(normalized.scenarioTags) ?? 'S1');
     setAdvancedOpen(!isSubmit && hasAdvancedFields(normalized));
-  }, [
-    target,
-    items,
-    defaultType,
-    defaultScenarioTags,
-    defaultBusinessId,
-    isSubmit,
-  ]);
+  }, [target, items, defaultType, defaultScenarioTags, defaultBusinessId, isSubmit]);
 
   if (!target) return null;
 
@@ -190,13 +196,22 @@ export function CaseEditorModal({
 
   const handleUpload = async (file: File | undefined) => {
     if (!file) return;
+    const generation = ++uploadGeneration.current;
     setUploading(true);
     try {
       const allowBlobQuota = useWorkspaceStore.getState().apiConnected;
+      const isSameWorkspace = captureWorkspaceUploadContext();
       const previewFile = await readCasePreviewFile(file, { allowBlobQuota });
+      if (generation !== uploadGeneration.current) return;
+      if (!isSameWorkspace()) throw new Error('工作区或登录状态已变更，请重新上传材料');
+      const result = isSubmit || form.agentId ? await tagAgentMaterial(file) : {};
+      if (!isSameWorkspace()) throw new Error('工作区或登录状态已变更，请重新上传材料');
+      if (generation !== uploadGeneration.current) return;
+      originalContext.current = isSameWorkspace;
       setForm((prev) => ({
         ...prev,
-        previewFile,
+        title: isSubmit && !prev.title.trim() ? file.name.replace(/\.[^./]+$/, '') : prev.title,
+        previewFile: { ...previewFile, ...result },
         // 主附件换成原生视觉格式时，清空多余视觉预览件
         layoutPreviewFile: needsLayoutPreviewCompanion(previewFile.kind)
           ? prev.layoutPreviewFile
@@ -212,28 +227,39 @@ export function CaseEditorModal({
           : `已上传预览文件：${previewFile.name}`,
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '上传失败');
+      if (generation === uploadGeneration.current) showToast(err instanceof Error ? err.message : '上传失败');
     } finally {
-      setUploading(false);
+      if (generation === uploadGeneration.current) setUploading(false);
     }
   };
 
   const handleLayoutUpload = async (file: File | undefined) => {
     if (!file) return;
+    const generation = ++uploadGeneration.current;
     setUploading(true);
     try {
       const allowBlobQuota = useWorkspaceStore.getState().apiConnected;
       const layoutPreviewFile = await readCaseLayoutPreviewFile(file, { allowBlobQuota });
+      if (generation !== uploadGeneration.current) return;
       setForm((prev) => ({ ...prev, layoutPreviewFile }));
       showToast(`已上传视觉预览：${layoutPreviewFile.name}`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '上传失败');
+      if (generation === uploadGeneration.current) showToast(err instanceof Error ? err.message : '上传失败');
     } finally {
-      setUploading(false);
+      if (generation === uploadGeneration.current) setUploading(false);
     }
   };
 
   const handleSave = () => {
+    if (uploading) {
+      showToast('材料正在处理中，请稍候');
+      return;
+    }
+    if (form.previewFile && originalContext.current && !originalContext.current()) {
+      setForm((prev) => ({ ...prev, previewFile: null, layoutPreviewFile: null }));
+      showToast('工作区或登录状态已变更，请重新上传材料');
+      return;
+    }
     const title = form.title.trim();
     if (!title) {
       showToast('请填写标题');
@@ -242,9 +268,9 @@ export function CaseEditorModal({
     const link = (form.homepageUrl ?? '').trim();
     const hasMaterial =
       Boolean(form.previewFile?.dataUrl || form.previewFile?.url) ||
-      Boolean(link && link !== '#');
+      (!isSubmit && Boolean(link && link !== '#'));
     if (!hasMaterial) {
-      showToast('请上传预览附件，或填写文档/演示链接（画廊需要材料才能展示）');
+      showToast(isSubmit ? '请上传案例原件' : '请上传预览附件，或填写文档/演示链接');
       return;
     }
     const tags =
@@ -255,8 +281,8 @@ export function CaseEditorModal({
       showToast('请选择业务场景');
       return;
     }
-    if (isSubmit && agentOptions.length > 0 && !form.agentId?.trim()) {
-      showToast('请选择案例关联的 Agent');
+    if (isSubmit && !agentOptions.some((agent) => agent.id === form.agentId)) {
+      showToast(agentOptions.length ? '请选择案例关联的 Agent' : '暂无可关联的 Agent');
       return;
     }
     const mount = featuredScenarioMountHint(tags);
@@ -333,32 +359,29 @@ export function CaseEditorModal({
       <div className="space-y-4 text-left">
         <p className="rounded-lg bg-zinc-50 px-3 py-2 text-[11px] leading-relaxed text-zinc-500">
           {isSubmit
-            ? '填写案例标题、业务场景、关联 Agent 与案例文件。提交后进入「业务主管 → MSS 质量与运营」审批，通过后同时出现在场景案例画廊和对应 Agent 的「案例与方案包」。'
+            ? '上传案例原件并选择业务场景、关联 Agent。系统从原件提炼标签。审批通过后，案例会展示在场景案例画廊和关联 Agent 的「案例与方案包」。'
             : '主区对齐业务侧「场景卡 → 文档画廊」：标题、业务场景、预览附件/链接与组织可见性。打样挂载与成效补充在进阶区按需填写。'}
         </p>
 
         <section className="space-y-3 rounded-xl border border-zinc-100 p-3">
-          <h4 className="text-[11px] font-semibold tracking-wide text-zinc-800">
-            场景案例材料
-            <span className="ml-2 font-normal text-zinc-400">
-              画廊标题 / 场景 / 附件或链接
-            </span>
-          </h4>
+          <h4 className="text-[11px] font-semibold tracking-wide text-zinc-800">场景案例材料</h4>
           <FormField label="标题">
             <FormInput
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
-              placeholder="画廊幻灯与 How to 条目标题"
+              placeholder={isSubmit ? '上传后默认使用文件名，可修改' : '画廊幻灯与 How to 条目标题'}
             />
           </FormField>
-          <FormField label="描述">
-            <FormTextarea
-              rows={2}
-              value={form.desc}
-              onChange={(e) => setForm({ ...form, desc: e.target.value })}
-              placeholder="一句话说明材料用途"
-            />
-          </FormField>
+          {!isSubmit && (
+            <FormField label="描述">
+              <FormTextarea
+                rows={2}
+                value={form.desc}
+                onChange={(e) => setForm({ ...form, desc: e.target.value })}
+                placeholder="一句话说明材料用途"
+              />
+            </FormField>
+          )}
           <FormField
             label="业务场景"
             hint={
@@ -435,6 +458,7 @@ export function CaseEditorModal({
                 </div>
                 <button
                   type="button"
+                  disabled={uploading}
                   onClick={() =>
                     setForm({ ...form, previewFile: null, layoutPreviewFile: null })
                   }
@@ -522,7 +546,7 @@ export function CaseEditorModal({
             <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-zinc-50/50 px-4 py-6 text-center transition hover:border-zinc-400 hover:bg-zinc-50">
               <i className="fa-solid fa-cloud-arrow-up mb-2 text-lg text-zinc-400" />
               <span className="text-[12px] font-medium text-zinc-700">
-                {uploading ? '上传中…' : '点击上传预览文件'}
+                {uploading ? '正在读取材料…' : '点击上传案例原件'}
               </span>
               <span className="mt-1 max-w-sm text-[10px] leading-snug text-zinc-400">
                 支持 PDF / PPT / Word / Excel / 图片 / 视频。离线缓存 ≤{' '}
@@ -543,16 +567,18 @@ export function CaseEditorModal({
             </label>
           )}
 
-          <FormField
-            label="文档 / 演示链接"
-            hint="无附件时可填外链；画廊将作为链接幻灯展示。"
-          >
-            <FormInput
-              value={form.homepageUrl ?? ''}
-              onChange={(e) => setForm({ ...form, homepageUrl: e.target.value })}
-              placeholder="https://"
-            />
-          </FormField>
+          {!isSubmit && (
+            <FormField
+              label="文档 / 演示链接"
+              hint="无附件时可填外链；画廊将作为链接幻灯展示。"
+            >
+              <FormInput
+                value={form.homepageUrl ?? ''}
+                onChange={(e) => setForm({ ...form, homepageUrl: e.target.value })}
+                placeholder="https://"
+              />
+            </FormField>
+          )}
         </section>
 
         <section className="space-y-3 rounded-xl border border-zinc-100 p-3">
@@ -563,6 +589,7 @@ export function CaseEditorModal({
             ownerDeptIds={form.ownerDeptIds ?? []}
             ownerRegionId={form.ownerRegionId ?? null}
             sourceType="internal"
+            lockSource={isSubmit}
             visibility={(form.visibility ?? (isSubmit ? 'org' : 'public')) as AssetVisibility}
             homepageUrl={form.homepageUrl}
             onChange={(patch) => {
@@ -582,11 +609,6 @@ export function CaseEditorModal({
               });
             }}
           />
-          {isSubmit ? (
-            <p className="rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
-              提报将保存为草稿并进入审批；审批通过后展示在场景案例画廊和关联 Agent 详情中。
-            </p>
-          ) : null}
         </section>
 
         {!isSubmit ? (

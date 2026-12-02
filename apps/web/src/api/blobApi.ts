@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: API 地址、登录会话和上传文件。
+ * [OUTPUT]: 校验文件操作的会话，上传、下载和清理原件。
+ * [POS]: 门户保存案例时将原件外提，材料标签保留在引用上。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import type { PortalCasePreviewFile, PortalContentItem } from '@/domain/prototype/portalContent';
 import { apiUrl, isApiEnabled, apiAuthHeaders, getApiBase } from '@/api/client';
 import { packageUploadSizeError } from '@/domain/packageUpload';
@@ -86,6 +92,13 @@ function sameHeaders(left: Record<string, string>, right: Record<string, string>
       return candidate?.[0] === key && candidate[1] === value;
     })
   );
+}
+
+/** 捕获选中文件时的 API 地址和身份，供异步解析、归档与提交复核。 */
+export function captureWorkspaceUploadContext(): () => boolean {
+  const apiBase = getApiBase();
+  const authHeaders = apiAuthHeaders();
+  return () => apiBase === getApiBase() && sameHeaders(authHeaders, apiAuthHeaders());
 }
 
 /** 普通附件上传完成后，确认 API 基址 / 会话仍与发起请求时一致。 */
@@ -386,10 +399,9 @@ async function externalizeOne(
   }
   const uploaded = await uploadWorkspaceBlob(file);
   return {
-    name: file.name,
+    ...file,
     mimeType: file.mimeType || uploaded.mimeType,
     size: file.size || uploaded.size,
-    kind: file.kind,
     blobId: uploaded.id,
     url: uploaded.url,
     dataUrl: undefined,

@@ -1,4 +1,10 @@
 /**
+ * [INPUT]: 受控词表、模型响应和待识别的正文。
+ * [OUTPUT]: 提供标签识别、人工修订和检索词。
+ * [POS]: Skill 与上传材料共用词表并记录识别来源。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+/**
  * SkillHub 标签体系 V5。
  * 主标签、次标签都只从受控词表选取。本地识别只接受明确命中；对不上就标待复核，不猜测。
  * 四字聚类只用于分组展示和筛选，不写入检索词。
@@ -208,7 +214,9 @@ export function hasSkillHubSecondaryTags(tags: SkillHubTags | undefined): boolea
   return Boolean(tags && (tags.entities.length > 0 || tags.regions.length > 0));
 }
 
-export function recognizeSkillHubTags(input: SkillHubTagInput, previous?: SkillHubTags): SkillHubTags {
+export function recognizeSkillHubTags(
+  input: SkillHubTagInput, previous?: SkillHubTags, source?: 'agent-material',
+): SkillHubTags {
   const text = [input.nameZh, input.nameEn, input.descZh, input.descEn, input.instructions]
     .filter((part) => part?.trim())
     .join('\n');
@@ -254,7 +262,7 @@ export function recognizeSkillHubTags(input: SkillHubTagInput, previous?: SkillH
     recognized,
     previous?.audits ?? [],
     '词表识别',
-    '按名称、描述和正文重新识别',
+    source === 'agent-material' ? '按上传材料正文识别' : '按名称、描述和正文重新识别',
   );
 }
 
@@ -262,7 +270,9 @@ export function recognizeSkillHubTags(input: SkillHubTagInput, previous?: SkillH
  * 把模型返回的词条收成受控标签。
  * 字符串视为已经过服务端置信度过滤；对象必须带不低于 0.7 的置信度。
  */
-export function skillHubTagsFromModel(payload: unknown, previous?: SkillHubTags): SkillHubTags | null {
+export function skillHubTagsFromModel(
+  payload: unknown, previous?: SkillHubTags, source?: 'agent-material',
+): SkillHubTags | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const raw = payload as Record<string, unknown>;
   const roles = modelLabels('roles', raw.roles);
@@ -290,7 +300,7 @@ export function skillHubTagsFromModel(payload: unknown, previous?: SkillHubTags)
     recognized,
     previous?.audits ?? [],
     '模型识别',
-    '根据 Skill.md 提炼词条',
+    source === 'agent-material' ? '根据上传材料正文提炼词条' : '根据 Skill.md 提炼词条',
   );
 }
 

@@ -6,6 +6,10 @@
 
 `agentLifecycle.ts` 提供 Agent 成熟度选项，并为详情页选择使用入口。
 
+## Agent 材料
+
+`agentMaterialTags.ts` 从上传原件提取正文并调用 Skill Hub 打标。案例附件和执行包引用分别保存识别结果，门户审批与详情复用原件引用。
+
 ## 办公工具入口
 
 | 文件 | 职责 |

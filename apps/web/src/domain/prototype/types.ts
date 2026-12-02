@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 平台资产及组织归属的类型定义。
  * [OUTPUT]: Skill、Agent、Tool 等业务类型。
- * [POS]: 前端目录数据契约，AgentEnvironmentInfo 包含适配流程。
+ * [POS]: 前端目录数据契约。执行包引用可携带材料标签。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 /** 与根目录 index.html 设计稿对齐的原始种子类型（单一数据源） */
 
+import type { AgentMaterialTags } from '@/domain/agentMaterialTags';
 import type { AgentCapabilityTypeId } from '@/domain/agentHubFilters';
 import type { AgentLifecycleStatus } from '@/domain/agentLifecycle';
 import type { BusinessScenarioId } from '@/domain/businessScenarios';
@@ -33,7 +34,7 @@ export type HomeCategory = DeptId;
  * 不把解压内容塞进 CenterRecord 那条 JSON——包内可能有几十个文件，展开会撑爆它。
  * 详情页按需拉取并在浏览器内解压成文件树，原始 zip 供「下载原包」直接复用。
  */
-export interface UploadedPackageRef {
+export interface UploadedPackageRef extends AgentMaterialTags {
   id: string;
   url: string;
   name: string;
@@ -157,7 +158,7 @@ export interface PrototypeAgentSeed {
   demoPrompt?: string;
   /** 多 Skill 编排计划步骤 */
   planSteps?: string[];
-  /** §6.1 一句话价值：用业务语言说明能帮用户完成什么工作，顶部与概览共用 */
+  /** §6.1 一句话价值：用业务语言说明能帮用户完成什么工作，用于详情标题区 */
   valueProposition?: string;
   /** 前台详情页核心能力、适用对象与边界 */
   capabilities?: string[];
@@ -190,7 +191,7 @@ export interface PrototypeAgentSeed {
   /** 解决方案文档（PPT / Word）入口；无 Demo 时主按钮降级到它 */
   solutionDocUrl?: string;
   /**
-   * 上传的 Agent 执行包：有则详情页「案例与方案包」解压展示目录树，
+   * 上传的 Agent 执行包：「文件」展示原包目录树，
    * 且「下载执行包」下发真实原包，而不是前端即时生成的资源包。
    */
   packageBlob?: UploadedPackageRef;

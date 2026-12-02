@@ -117,6 +117,42 @@ test('chat execution honors the selected model and resolves its own credentials'
   assert.equal(calls[0].init.headers.Authorization, 'Bearer second-key');
 });
 
+test('Agent 材料仅按上传正文提炼，旧 Skill 调用仍可按名称提炼', async () => {
+  const service = new ExecutionsService(fakePrisma({
+    model: 'test',
+    platformModels: [{ id: 'test', baseUrl: 'https://model.example/v1', apiKey: 'test-key', enabled: true }],
+  }));
+  const prompts = [];
+  globalThis.fetch = async (_url, init) => {
+    const request = JSON.parse(init.body);
+    prompts.push(request.messages.find((message) => message.role === 'user').content);
+    const content = JSON.stringify({ capabilities: [
+      { label: '趋势研判', confidence: 0.9 },
+      { label: '需求盘点', confidence: 0.2 },
+      { label: '词表外', confidence: 1 },
+    ] });
+    const frame = JSON.stringify({ choices: [{ delta: { content } }] });
+    return new Response('data: ' + frame + '\n\ndata: [DONE]\n\n');
+  };
+
+  const metadata = { name: '资产配置名称', description: '资产配置描述' };
+  const empty = await service.tagSkillHub('ws', { ...metadata, source: 'agent-material', instructions: ' ' });
+  assert.equal(empty.ok, false);
+  assert.equal(prompts.length, 0);
+
+  const tagged = await service.tagSkillHub('ws', {
+    ...metadata, source: 'agent-material', instructions: '材料内的趋势研判证据',
+  });
+  assert.deepEqual(tagged.tags.capabilities, ['趋势研判']);
+  assert.match(prompts[0], /材料内的趋势研判证据/);
+  assert.doesNotMatch(prompts[0], /资产配置名称|资产配置描述/);
+
+  const skill = await service.tagSkillHub('ws', metadata);
+  assert.equal(skill.ok, true);
+  assert.match(prompts[1], /资产配置名称/);
+  assert.match(prompts[1], /资产配置描述/);
+});
+
 test('an empty workspace document falls back to a complete env config', async () => {
   process.env.LLM_BASE_URL = 'https://env.example/v1';
   process.env.LLM_API_KEY = 'env-key';
