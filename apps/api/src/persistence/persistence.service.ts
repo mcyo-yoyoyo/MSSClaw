@@ -1,13 +1,17 @@
 /**
- * [INPUT]: 读取目录、工作区与互动数据。
+ * [INPUT]: 读取目录、工作区、互动数据和版本包。
  * [OUTPUT]: 提供目录读写与运营记录，按表格创建草稿并保存精选选择。
  * [POS]: 目录控制器经此服务在数据库事务中执行单条变更。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { BlobStoreService } from './blob-store.service';
+import { readSkillPackage } from './read-blob';
+import { assertSkillSnapshotAccess } from './skill-snapshot-access';
 import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -299,7 +303,7 @@ export class PersistenceService {
   /** 行为写事务按进程排队：上限检查是先计数再插入，排队后同一实例内的并发请求不会一起穿过上限。 */
   private marketEngagementWriteTail: Promise<void> = Promise.resolve();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly blobs?: BlobStoreService) {}
 
   getSessions(memberId: string) {
     return readChats(this.prisma, memberId).then((chats) => ({ chats }));
@@ -397,9 +401,28 @@ export class PersistenceService {
     // 补业务场景、Skill Hub 精选默认值；只在确有变化时写回（replaceAssets 只重写变了的行）。
     const enriched = this.enrichMarketplaceMetadata({ agents, skills, tools: [], automations, kbDocs });
     if (enriched.changed) {
-      await this.prisma.$transaction(async (tx) => {
-        await replaceAssets(tx, 'agent', enriched.payload.agents ?? []);
-        await replaceAssets(tx, 'skill', enriched.payload.skills ?? []);
+      // 读取时只回填缺省列，不能用先前查询的整份 Skill 快照覆盖新版本。
+      await this.prisma.$transaction(async tx => {
+        for (const kind of ['agent', 'skill'] as const) {
+          const rows = kind === 'skill' ? skills : agents;
+          const enrichedRows = (kind === 'skill' ? enriched.payload.skills : enriched.payload.agents) as Record<string, unknown>[];
+          for (const [index, row] of rows.entries()) {
+            if (row === enrichedRows[index]) continue;
+            const { businessScenarioId, featuredInMssMarket } = enrichedRows[index];
+            const id = String(row.id);
+            if (!row.businessScenarioId && typeof businessScenarioId === 'string') {
+              const args = { where: { id, businessScenarioId: (row.businessScenarioId ?? null) as string | null }, data: { businessScenarioId } };
+              if (kind === 'skill') await tx.skill.updateMany(args);
+              else await tx.agent.updateMany(args);
+            }
+            if (kind === 'skill' && row.featuredInMssMarket == null && typeof featuredInMssMarket === 'boolean') {
+              await tx.skill.updateMany({
+                where: { id, featuredInMssMarket: null, featuredInDoTask: (row.featuredInDoTask ?? null) as boolean | null },
+                data: { featuredInMssMarket },
+              });
+            }
+          }
+        }
       });
     }
     return {
@@ -425,7 +448,12 @@ export class PersistenceService {
     const source = input as Record<string, unknown>;
     if (!Array.isArray(source.tools)) throw new BadRequestException('tools_array_required');
 
-    const current = (await readToolCatalogMeta(this.prisma)) ?? {};
+    await this.prisma.$transaction(tx => this.replaceGlobalTools(tx, source, actor));
+    return this.getGlobalTools();
+  }
+
+  private async replaceGlobalTools(tx: Prisma.TransactionClient, source: Record<string, unknown>, actor?: OperationActor) {
+    const current = (await readToolCatalogMeta(tx)) ?? {};
     const meta: ToolCatalogMeta = {
       ...current,
       initialized: true,
@@ -437,13 +465,10 @@ export class PersistenceService {
         ? { internalCatalogVersion: source.internalCatalogVersion }
         : {}),
     };
-    const tools = dedupeMarketplaceTools(source.tools).tools;
-    await this.prisma.$transaction(async (tx) => {
-      const changes = await replaceAssets(tx, 'tool', tools);
-      await writeToolCatalogMeta(tx, meta);
-      await appendOperationLogs(tx, actor, 'tool', changes);
-    });
-    return this.getGlobalTools();
+    const tools = dedupeMarketplaceTools(source.tools as unknown[]).tools;
+    const changes = await replaceAssets(tx, 'tool', tools);
+    await writeToolCatalogMeta(tx, meta);
+    await appendOperationLogs(tx, actor, 'tool', changes);
   }
 
   /**
@@ -452,37 +477,44 @@ export class PersistenceService {
    */
   async putMarketplace(workspaceId: string, payload: MarketplacePayload, actor?: OperationActor) {
     if (Array.isArray(payload?.skills)) {
-      const nextIds = new Set(payload.skills.map((item) => (item as { id?: string })?.id));
-      const removed = (await readAssets(this.prisma, 'skill')).filter((item) => !nextIds.has(item.id as string));
-      if (removed.length) {
-        if (
-          removed.some((skill) => skill.published) ||
-          (await hasPendingApproval(this.prisma, 'skill', removed.map((skill) => String(skill.id))))
-        ) {
-          throw new ConflictException('仅可删除已下架且无待处理审批的 Skill，请刷新后重试');
+      for (const skill of payload.skills) await this.validateExecutableSkill(skill);
+    }
+    await this.prisma.$transaction(async tx => {
+      if (Array.isArray(payload?.skills)) {
+        // 快照校验与整表替换共享锁，单条目录更新必须等本事务结束。
+        await tx.$executeRaw`LOCK TABLE "skill" IN SHARE ROW EXCLUSIVE MODE`;
+        const existing = await readAssets(tx, 'skill');
+        await assertSkillSnapshotAccess(tx, existing, payload.skills, actor);
+        const nextIds = new Set(payload.skills.map((item) => (item as { id?: string })?.id));
+        const removed = existing.filter((item) => !nextIds.has(item.id as string));
+        if (removed.length) {
+          if (
+            removed.some((skill) => skill.published) ||
+            (await hasPendingApproval(tx, 'skill', removed.map((skill) => String(skill.id))))
+          ) {
+            throw new ConflictException('仅可删除已下架且无待处理审批的 Skill，请刷新后重试');
+          }
+          // 删掉的 Skill 同时从 Agent 编排里摘掉
+          const removedIds = new Set(removed.map((skill) => String(skill.id)));
+          const agents = payload.agents ?? (await readAssets(tx, 'agent'));
+          payload = {
+            ...payload,
+            agents: agents.map((item) => {
+              const agent = item as Record<string, unknown>;
+              return { ...agent, skillIds: Array.isArray(agent.skillIds) ? agent.skillIds.filter((id) => !removedIds.has(String(id))) : [] };
+            }),
+          };
         }
-        // 删掉的 Skill 同时从 Agent 编排里摘掉
-        const removedIds = new Set(removed.map((skill) => String(skill.id)));
-        const agents = payload.agents ?? (await readAssets(this.prisma, 'agent'));
-        payload = {
-          ...payload,
-          agents: agents.map((item) => {
-            const agent = item as Record<string, unknown>;
-            return { ...agent, skillIds: Array.isArray(agent.skillIds) ? agent.skillIds.filter((id) => !removedIds.has(String(id))) : [] };
-          }),
-        };
       }
-    }
-    const hasTools = Array.isArray(payload?.tools);
-    const next = this.enrichMarketplaceMetadata({ ...payload, tools: hasTools ? payload.tools : [] }).payload;
-    if (hasTools) {
-      await this.putGlobalTools({
-        tools: next.tools,
-        externalCatalogVersion: payload.externalCatalogVersion,
-        internalCatalogVersion: payload.internalCatalogVersion,
-      }, actor);
-    }
-    await this.prisma.$transaction(async (tx) => {
+      const hasTools = Array.isArray(payload?.tools);
+      const next = this.enrichMarketplaceMetadata({ ...payload, tools: hasTools ? payload.tools : [] }).payload;
+      if (hasTools) {
+        await this.replaceGlobalTools(tx, {
+          tools: next.tools,
+          externalCatalogVersion: payload.externalCatalogVersion,
+          internalCatalogVersion: payload.internalCatalogVersion,
+        }, actor);
+      }
       for (const [key, kind] of MARKETPLACE_ASSET_LISTS) {
         if (!Array.isArray(payload?.[key])) continue;
         const changes = await replaceAssets(tx, kind, next[key] as unknown[]);
@@ -505,8 +537,21 @@ export class PersistenceService {
     return spec.kind === 'agent' ? this.withLinkedSkills(item) : item;
   }
 
+  private async validateExecutableSkill(body: unknown) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('invalid_skill');
+    const input = body as Record<string, unknown>;
+    for (const item of [input, ...(Array.isArray(input.versions) ? input.versions : [])]) {
+      if (!item || typeof item !== 'object') throw new BadRequestException('invalid_skill_version');
+      const mode = item.executionMode;
+      if (mode === undefined || mode === 'prompt') continue;
+      if (mode !== 'script' && mode !== 'agent') throw new BadRequestException('invalid_execution_mode');
+      await readSkillPackage(this.blobs!, mode, item.packageBlob);
+    }
+  }
+
   async createCatalogItem(segment: string, body: unknown, actor?: OperationActor): Promise<Record<string, unknown>> {
     const spec = catalogResource(segment);
+    if (spec.kind === 'skill') await this.validateExecutableSkill(body);
     const item = await this.prisma.$transaction((tx) => createAsset(tx, spec.kind, this.catalogBody(body)));
     await this.logCatalogChange(actor, spec.kind, 'create', item);
     return spec.kind === 'agent' ? this.withLinkedSkills(item) : item;
@@ -551,6 +596,7 @@ export class PersistenceService {
 
   async updateCatalogItem(segment: string, id: string, body: unknown, actor?: OperationActor): Promise<Record<string, unknown>> {
     const spec = catalogResource(segment);
+    if (spec.kind === 'skill') await this.validateExecutableSkill({ ...(await readAsset(this.prisma, spec.kind, id)), ...(this.catalogBody(body, id) as Record<string, unknown>) });
     const item = await this.prisma.$transaction((tx) =>
       updateAsset(tx, spec.kind, id, this.catalogBody(body, id)),
     );

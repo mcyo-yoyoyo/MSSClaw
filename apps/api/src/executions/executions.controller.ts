@@ -1,3 +1,12 @@
+/**
+ * [INPUT]: 成员会话、执行服务和 Skill 运行队列。
+ * [OUTPUT]: 提供运行流、模型探测、执行列表及内容评测。
+ * [POS]: 按 Skill 模式分派已有对话和队列任务。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+import { SkillRunLauncher } from './skill-run-launcher';
+import { SkillRunService, terminal } from '../skill-worker/skill-run.service';
+import { PrismaService } from '../prisma/prisma.service';
 import {
   BadRequestException,
   Body,
@@ -19,6 +28,7 @@ import type {
   StreamExecutionRequest,
 } from './dto/stream-execution.dto';
 import { SseConcurrencyGuard } from '../common/sse-concurrency.guard';
+import type { CatalogViewer } from '../persistence/persistence.service';
 import { PlatformDocsService } from '../persistence/platform-docs.service';
 // 单租户：原路由参数 workspaceId 固定为平台空间，方法体沿用这个名字（服务层还用它拼 center_record 的记录 id，对应文档迁到正式表时一起去掉）
 import { PLATFORM_WORKSPACE_ID as workspaceId } from '../common/platform-workspace';
@@ -35,6 +45,9 @@ export class ExecutionsController {
   constructor(
     private readonly executionsService: ExecutionsService,
     private readonly docs: PlatformDocsService,
+    private readonly prisma: PrismaService,
+    private readonly launcher: SkillRunLauncher,
+    private readonly skillRuns: SkillRunService,
   ) {}
 
   /**
@@ -122,6 +135,28 @@ export class ExecutionsController {
       return;
     }
 
+    let fallback = false;
+    if (body.assetType === 'skill' && body.assetId) {
+      const skill = await this.prisma.skill.findUnique({ where: { id: body.assetId }, select: { executionMode: true } });
+      if (skill) {
+        if (!SseConcurrencyGuard.acquire()) throw new HttpException('Too many concurrent execution streams', HttpStatus.TOO_MANY_REQUESTS);
+        try {
+          // 模式、包、成员和版本均由入队服务解析。流式请求只可提供目标和文件。
+          const result = await this.launcher.create({
+            skillId: body.assetId,
+            inputBlobIds: body.inputBlobIds,
+            task: skill.executionMode === 'agent' ? body.message : undefined,
+          }, user);
+          if ('id' in result) {
+            await this.streamRun(result.id, String(user.id), res);
+            return;
+          }
+          fallback = result.fallback;
+        } finally {
+          SseConcurrencyGuard.release();
+        }
+      }
+    }
     const userId = String(user.id);
     // Build a fresh object so a caller-supplied `userId` (even if added to a future
     // wire DTO) can never become trusted execution identity.
@@ -146,6 +181,7 @@ export class ExecutionsController {
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
+    if (fallback) res.write(`data: ${JSON.stringify({ type: 'token', content: '脚本执行未启用，回退 prompt。\n' })}\n\n`);
 
     const abortController = new AbortController();
     const onClose = () => abortController.abort();
@@ -169,11 +205,33 @@ export class ExecutionsController {
     }
   }
 
+  private async streamRun(runId: string, memberId: string, res: Response) {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+    let seq = 0;
+    try {
+      while (!res.destroyed && !res.writableEnded) {
+        const events = await this.skillRuns.events(runId, memberId, seq);
+        for (const event of events) {
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+          seq = event.seq;
+          const payload = event.payload as { status?: string };
+          if (event.type === 'status' && payload.status && terminal(payload.status)) return;
+        }
+        if (events.length < 200) await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    } finally {
+      if (!res.writableEnded) res.end();
+    }
+  }
+
   private async requireWorkspaceMember(
     workspaceId: string,
     authorization?: string,
     xSessionToken?: string,
-  ): Promise<Record<string, unknown>> {
+  ): Promise<NonNullable<CatalogViewer>> {
     const session = await this.docs.me(sessionToken(authorization, xSessionToken), workspaceId);
     if (!session.ok) {
       throw new UnauthorizedException(session.error || 'platform_docs_login_required');

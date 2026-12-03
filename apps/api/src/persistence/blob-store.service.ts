@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: S3 兼容存储、对象摘要和删除凭证。
+ * [OUTPUT]: 存取文件与包，记录私有文件成员归属。
+ * [POS]: 通用文件接口与 Skill 运行共享对象存储。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { Injectable, Logger, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import {
   DeleteObjectCommand,
@@ -18,6 +24,7 @@ export type BlobMeta = {
   sha256: string;
   createdAt: string;
   deleteCapabilityHash?: string;
+  privateOwner?: string;
 };
 
 export type UploadedBlob = Omit<BlobMeta, 'deleteCapabilityHash'> & { url: string };
@@ -135,7 +142,7 @@ export class BlobStoreService implements OnModuleInit {
   }
 
   async putBase64(
-    input: { name: string; mimeType?: string; dataBase64: string },
+    input: { name: string; mimeType?: string; dataBase64: string; privateOwner?: string },
   ): Promise<UploadedDeletableBlob> {
     const raw = Buffer.from(input.dataBase64, 'base64');
     if (!raw.length) throw new Error('empty_blob');
@@ -154,6 +161,7 @@ export class BlobStoreService implements OnModuleInit {
       sha256: createHash('sha256').update(raw).digest('hex'),
       createdAt: new Date().toISOString(),
       deleteCapabilityHash,
+      ...(input.privateOwner ? { privateOwner: input.privateOwner } : {}),
     };
     await this.s3.send(
       new PutObjectCommand({

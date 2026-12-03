@@ -6,7 +6,7 @@
     "build": "nest build",
     "start": "nest start",
     "start:dev": "nest start --watch",
-    "start:prod": "node dist/src/main",
+    "start:prod": "node dist/main.js",
     "test:case-insight-reads": "npm run build --silent && node --test tests/caseInsightReads.test.mjs",
     "test:ai-brief-dedupe": "npm run build --silent && node --test tests/aiBriefEmailRecipients.test.mjs",
     "test:ai-news-sync": "npm run build --silent && node --test tests/aiDailyNewsSync.test.mjs",
@@ -39,11 +39,15 @@
     "migrate:blob-refs": "npm run build --silent && node --env-file-if-exists=.env scripts/migrate-blob-refs.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "import:marketplace": "ts-node --project tsconfig.json scripts/import-marketplace-catalog.ts"
+    "import:marketplace": "ts-node --project tsconfig.json scripts/import-marketplace-catalog.ts",
+    "probe:llm-tools": "node scripts/probe-llm-tool-calls.mjs",
+    "start:skill-worker": "node dist/skill-worker/skill-worker.main.js",
+    "test:skill-sandbox": "npm run build --silent && node --test tests/skillSandbox.test.mjs tests/agentSkillAdmission.test.mjs tests/agentSkillRuntime.test.mjs tests/llmToolProbe.test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1153.0",
     "@aws-sdk/lib-storage": "^3.1153.0",
+    "@langchain/openai": "1.8.6",
     "@nestjs/common": "^11.0.12",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.0.12",
@@ -53,12 +57,15 @@
     "@nestjs/throttler": "^6.5.0",
     "@prisma/client": "^6.5.0",
     "compression": "^1.8.1",
+    "deepagents": "1.17.1",
     "helmet": "^8.3.0",
+    "langchain": "1.6.9",
     "playwright-core": "^1.63.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "undici": "^8.10.0",
     "xlsx": "^0.18.5",
+    "yaml": "2.9.1",
     "zod": "^4.5.4"
   },
   "devDependencies": {

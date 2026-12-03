@@ -36,7 +36,7 @@ type SkillExportModule = {
   parseSkillUpload: (
     file: File,
     options?: ArchiveInspectionOptions,
-  ) => Promise<Array<{ name?: string; desc?: string; instructions?: string }>>;
+  ) => Promise<Array<{ name?: string; desc?: string; instructions?: string; executionMode?: string }>>;
 };
 
 // 与浏览器一致：wasm 以二进制传给 node-unrar-js，而不是让它按文件路径自行加载。
@@ -295,4 +295,15 @@ test('文件入口：.rar 转成同名 .zip，其他文件原样返回', async (
   assert.equal(rarUpload.isRarPackageName(' demo.Rar '), true);
   assert.equal(rarUpload.isRarPackageName('demo.rar.zip'), false);
   assert.equal(rar.rarZipFileName('my.skill.rar'), 'my.skill.zip');
+});
+
+
+test('提报入口识别只含 skill.json 和脚本的原包', async () => {
+  const zip = zipSync({
+    'skill.json': strToU8(JSON.stringify({ entry: 'scripts/run.py', runtime: 'python3' })),
+    'scripts/run.py': strToU8('print(1)'),
+  });
+  const [skill] = await skillExport.parseSkillUpload(new File([toArrayBuffer(zip)], 'excel-summary.zip'));
+  assert.equal(skill?.executionMode, 'script');
+  assert.equal(skill?.name, 'excel-summary');
 });

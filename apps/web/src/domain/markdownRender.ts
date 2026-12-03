@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取 Markdown 文本和远程图片加载选项。
+ * [OUTPUT]: 输出转义正文和限定协议的链接，并解析章节与要点。
+ * [POS]: 供对话、案例和交付件展示内容。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 /** 轻量 Markdown → HTML（保留完整内容，用于交付件排版） */
 
 function esc(s: string) {
@@ -8,12 +14,13 @@ function esc(s: string) {
     .replace(/"/g, '&quot;');
 }
 
-function inlineFormat(text: string): string {
+function inlineFormat(text: string, loadRemoteImages: boolean): string {
   let s = esc(text);
   s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/__(.+?)__/g, '<strong>$1</strong>');
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
   s = s.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt: string, raw: string) => {
+    if (!loadRemoteImages) return alt;
     const url = safeMarkdownUrl(raw, true);
     return url ? `<img src="${url}" alt="${alt}" loading="lazy"/>` : alt;
   });
@@ -109,7 +116,7 @@ function explodeJammedTableLine(line: string): string[] | null {
   return rows.length >= 3 ? rows : null;
 }
 
-function renderTable(rows: string[]): string {
+function renderTable(rows: string[], inline: (text: string) => string): string {
   const cleaned = rows.map((r) => r.trim()).filter(Boolean);
   if (cleaned.length < 2) return '';
 
@@ -122,7 +129,7 @@ function renderTable(rows: string[]): string {
   const headers = splitTableCells(headerLine);
   if (headers.length < 2) return '';
 
-  const thead = `<thead><tr>${headers.map((h) => `<th>${inlineFormat(h)}</th>`).join('')}</tr></thead>`;
+  const thead = `<thead><tr>${headers.map((h) => `<th>${inline(h)}</th>`).join('')}</tr></thead>`;
   const tbody = `<tbody>${bodyLines
     .filter((r) => !isTableSeparator(r))
     .map((r) => {
@@ -131,7 +138,7 @@ function renderTable(rows: string[]): string {
       while (cells.length < headers.length) cells.push('');
       return `<tr>${cells
         .slice(0, headers.length)
-        .map((c) => `<td>${inlineFormat(c)}</td>`)
+        .map((c) => `<td>${inline(c)}</td>`)
         .join('')}</tr>`;
     })
     .join('')}</tbody>`;
@@ -140,7 +147,8 @@ function renderTable(rows: string[]): string {
 }
 
 /** 将完整 Markdown 转为语义化 HTML 片段（不含 html/body 外壳） */
-export function markdownToHtmlFragment(markdown: string): string {
+export function markdownToHtmlFragment(markdown: string, { loadRemoteImages = true } = {}): string {
+  const inline = (text: string) => inlineFormat(text, loadRemoteImages);
   // 先拆开「挤成一行」的 GFM 表，避免被段落合并成乱码
   const normalized = markdown
     .replace(/\r\n/g, '\n')
@@ -168,7 +176,7 @@ export function markdownToHtmlFragment(markdown: string): string {
   const flushPara = () => {
     if (!para.length) return;
     const text = para.join(' ').trim();
-    if (text) out.push(`<p>${inlineFormat(text)}</p>`);
+    if (text) out.push(`<p>${inline(text)}</p>`);
     para = [];
   };
 
@@ -219,9 +227,9 @@ export function markdownToHtmlFragment(markdown: string): string {
         }
         // 至少要有表头；若首行是分隔符则丢弃无效块
         if (tableRows.length >= 2 && !isTableSeparator(tableRows[0]!)) {
-          out.push(renderTable(tableRows));
+          out.push(renderTable(tableRows, inline));
         } else if (tableRows.length >= 3) {
-          out.push(renderTable(tableRows.slice(1)));
+          out.push(renderTable(tableRows.slice(1), inline));
         }
         continue;
       }
@@ -240,7 +248,7 @@ export function markdownToHtmlFragment(markdown: string): string {
       flushPara();
       closeLists();
       const level = heading[1]!.length;
-      out.push(`<h${level}>${inlineFormat(heading[2]!)}</h${level}>`);
+      out.push(`<h${level}>${inline(heading[2]!)}</h${level}>`);
       i += 1;
       continue;
     }
@@ -253,7 +261,7 @@ export function markdownToHtmlFragment(markdown: string): string {
         quoteLines.push((lines[i] ?? '').trim().replace(/^>\s?/, ''));
         i += 1;
       }
-      out.push(`<blockquote>${inlineFormat(quoteLines.join(' '))}</blockquote>`);
+      out.push(`<blockquote>${inline(quoteLines.join(' '))}</blockquote>`);
       continue;
     }
 
@@ -268,7 +276,7 @@ export function markdownToHtmlFragment(markdown: string): string {
         out.push('<ul>');
         inUl = true;
       }
-      out.push(`<li>${inlineFormat(ul[1]!)}</li>`);
+      out.push(`<li>${inline(ul[1]!)}</li>`);
       i += 1;
       continue;
     }
@@ -286,7 +294,7 @@ export function markdownToHtmlFragment(markdown: string): string {
       flushPara();
       if (asSectionTitle) {
         closeLists();
-        out.push(`<h3>${inlineFormat(title)}</h3>`);
+        out.push(`<h3>${inline(title)}</h3>`);
         i += 1;
         continue;
       }
@@ -299,7 +307,7 @@ export function markdownToHtmlFragment(markdown: string): string {
         out.push('<ol>');
         inOl = true;
       }
-      out.push(`<li>${inlineFormat(title)}</li>`);
+      out.push(`<li>${inline(title)}</li>`);
       i += 1;
       continue;
     }

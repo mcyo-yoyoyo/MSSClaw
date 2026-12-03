@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 读取 Skill 目录、版本归档与互动状态。
+ * [INPUT]: 读取 Skill 目录、版本下载设置、归档包与互动状态。
  * [OUTPUT]: 导出 MarketSkillDetailModal，提供详情和访客下载。
- * [POS]: 使用集市详情标签栏切换 Skill 内容，按版本下载对应安装包。
+ * [POS]: 集市详情按版本设置展示下载入口，支持专用链接和归档包。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { MarketDetailTabs, type MarketDetailTab } from './MarketDetailTabs';
 import { formatVersion } from '@/domain/formatVersion';
 import { skillDownloadUrl } from '@/domain/skillDownload';
+import { skillDownloadVersionRows, versionDownloadSetting } from '@/domain/skillVersionDownloads';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { GuestGateLock } from '@/components/auth/GuestGateLock';
@@ -416,16 +417,17 @@ export function MarketSkillDetailModal({
     if (requireLogin('favorite', run)) run();
   };
 
-  /** 历史版本各下各自归档的包；此前所有行都调 handleDownload，下到的都是当前包 */
-  const downloadVersion = async (row: SkillVersionRecord) => {
-    if (!row.packageBlob) {
-      onToast(`${formatVersion(row.version)} 未归档安装包，无法下载`);
+  const downloadVersion = async (row: SkillVersionRecord, url: string | null) => {
+    const source = url || row.packageBlob;
+    if (!source) return;
+    if (!adminActions) bumpDownload(skill.id, 'skill');
+    if (typeof source === 'string') {
+      window.open(source, '_blank', 'noopener,noreferrer');
       return;
     }
-    if (!adminActions) bumpDownload(skill.id, 'skill');
     try {
-      await downloadPackageBlob(row.packageBlob);
-      onToast(`已下载 ${formatVersion(row.version)}：${row.packageBlob.name}`);
+      await downloadPackageBlob(source);
+      onToast(`已下载 ${formatVersion(row.version)}：${source.name}`);
     } catch {
       onToast(`${formatVersion(row.version)} 包下载失败，请稍后重试`);
     }
@@ -472,26 +474,10 @@ export function MarketSkillDetailModal({
     </section>
   );
 
-  /**
-   * 生效版本若没单独归档包，回落到当前 skill.packageBlob——
-   * 存量 Skill 的 versions 是历史遗留数据，行里本来就没有包引用。
-   */
-  const versionRows: SkillVersionRecord[] = (
-    skill.versions?.length
-      ? skill.versions
-      : [
-          {
-            version: skill.version || '1.0.0',
-            notes: '当前线上版本',
-            publishedAt: skill.updatedAt || skill.createdAt,
-            status: 'active' as const,
-          },
-        ]
-  ).map((row) =>
-    !row.packageBlob && row.status !== 'retired' && skill.packageBlob
-      ? { ...row, packageBlob: skill.packageBlob }
-      : row,
-  );
+  const versionRows = skillDownloadVersionRows(skill).map((row) => {
+    const setting = versionDownloadSetting(skill, row.version);
+    return { ...row, hideDownload: setting?.hidden, downloadUrl: skillDownloadUrl(setting?.url) };
+  });
 
   return (
     <CenterModal
@@ -754,20 +740,17 @@ export function MarketSkillDetailModal({
                           </span>
                         </td>
                         <td className="px-2 py-2.5">
-                          <button
-                            type="button"
-                            onClick={() => downloadVersion(v)}
-                            disabled={!v.packageBlob}
-                            title={v.packageBlob ? v.packageBlob.name : '该版本未归档安装包'}
-                            className={cn(
-                              'text-[11px] font-semibold',
-                              v.packageBlob
-                                ? 'text-sky-700 hover:underline'
-                                : 'cursor-not-allowed text-zinc-300',
-                            )}
-                          >
-                            下载
-                          </button>
+                          {v.hideDownload ? null : (
+                            <button
+                              type="button"
+                              onClick={() => void downloadVersion(v, v.downloadUrl)}
+                              disabled={!v.downloadUrl && !v.packageBlob}
+                              title={v.downloadUrl || v.packageBlob?.name || '该版本未配置下载链接或归档安装包'}
+                              className="text-[11px] font-semibold text-sky-700 enabled:hover:underline disabled:cursor-not-allowed disabled:text-zinc-300"
+                            >
+                              下载
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}

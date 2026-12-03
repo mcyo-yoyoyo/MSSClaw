@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 聊天请求、已选资产和任务文件引用。
+ * [OUTPUT]: 声明模型执行请求、事件与用量类型。
+ * [POS]: 执行控制器和模型服务共用流式协议。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 export interface StreamExecutionDto {
   chatId: string;
   message: string;
@@ -10,6 +16,7 @@ export interface StreamExecutionDto {
   actionType?: AgentType;
   kbContext?: string;
   /** 由前端选择的可执行资产；用户身份由控制器会话解析，不接受 body userId。 */
+  inputBlobIds?: string[];
   assetId?: string;
   assetType?: ExecutionAssetType;
 }

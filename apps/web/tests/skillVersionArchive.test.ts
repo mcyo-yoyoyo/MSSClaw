@@ -18,3 +18,10 @@ test('duplicate versions are rejected, metadata-only changes preserve archives',
  assert.throws(()=>archiveSkillVersion({...next,versions:rows},{...next,version:'v1.0'}),/已存在/);
  assert.equal(archiveSkillVersion({...next,versions:rows},{...next,desc:'edited'}),rows);
 });
+
+test('切换运行方式归档原包版本的执行协议', () => {
+  const script: PrototypeSkillSeed = { ...old, executionMode: 'script' };
+  assert.throws(() => archiveSkillVersion(script, { ...script, executionMode: 'agent' }), /新的版本号/);
+  const versions = archiveSkillVersion(script, { ...next, executionMode: 'agent' });
+  assert.deepEqual(versions?.map(row => [row.version, row.executionMode]), [['2.0', 'agent'], ['1.0', 'script']]);
+});

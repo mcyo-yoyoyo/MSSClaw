@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 读取资产目录、当前成员和服务端审批文档。
  * [OUTPUT]: 提供审批历史、提报、审批流转和关注状态。
- * [POS]: 单条 Skill 编辑在审批写入成功后打开审批详情。
+ * [POS]: 审批写入成功后打开详情。换版时归档执行包与运行方式。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { create } from 'zustand';
@@ -138,7 +138,7 @@ async function applyApproval(kind: AssetApprovalKind, assetId: string, req: Asse
         });
       } else {
         const nextVersion = req.targetVersion || skill.version;
-        const versions = [...(skill.versions ?? [])];
+        const versions = (skill.versions ?? []).map(row => ({ ...row }));
         /** 申请单里带的新包；没有就沿用当前包（例如仅改版本号说明） */
         const nextPackage =
           req.packageBlobId && req.packageUrl
@@ -159,6 +159,7 @@ async function applyApproval(kind: AssetApprovalKind, assetId: string, req: Asse
           if (skill.version && skill.version !== nextVersion && !versions.some((v) => v.version === skill.version)) {
             versions.unshift({
               version: skill.version,
+              executionMode: skill.executionMode,
               notes: '更新前的线上版本',
               publishedAt: skill.updatedAt || skill.createdAt,
               status: 'active',
@@ -168,6 +169,7 @@ async function applyApproval(kind: AssetApprovalKind, assetId: string, req: Asse
           const exists = versions.some((v) => v.version === nextVersion);
           // 换版前先把当前线上包归档到它所属的那一行，历史版本才下载得到当时的 zip
           const outgoing = versions.find((v) => v.status === 'active' && v.version !== nextVersion);
+          if (outgoing) outgoing.executionMode ??= skill.executionMode;
           if (outgoing && !outgoing.packageBlob && skill.packageBlob) {
             outgoing.packageBlob = skill.packageBlob;
           }
@@ -178,6 +180,7 @@ async function applyApproval(kind: AssetApprovalKind, assetId: string, req: Asse
             });
             versions.unshift({
               version: nextVersion,
+              executionMode: skill.executionMode,
               notes: req.note,
               publishedAt: stamp,
               status: 'active',
@@ -187,6 +190,7 @@ async function applyApproval(kind: AssetApprovalKind, assetId: string, req: Asse
             versions.forEach((v) => {
               if (v.version === nextVersion) {
                 v.status = 'active';
+                v.executionMode = skill.executionMode;
                 v.notes = req.note || v.notes;
                 v.publishedAt = stamp;
                 v.packageBlob = nextPackage ?? v.packageBlob ?? skill.packageBlob;

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 接收执行请求、资产材料、模型配置和 Prisma 连接。
+ * [INPUT]: 接收执行请求、资产材料和工作区模型选择器。
  * [OUTPUT]: 提供执行流、执行历史、模型探测、Skill 评测和材料标签。
  * [POS]: 在控制器、模型客户端和执行记录之间协调读写。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -19,8 +19,6 @@ import type {
 } from './dto/stream-execution.dto';
 import {
   nestLlmConfigFromCandidate,
-  nestLlmConfigFromDoc,
-  nestLlmConfigFromEnv,
   nestLlmExecutionStream,
   type LlmStreamDiagnostics,
   type NestLlmRuntimeConfig,
@@ -36,7 +34,7 @@ import {
 import { parseSkillHubModelTags, skillHubTagPrompt } from './skill-hub-tags';
 import { portalAnalyticsDateKey } from '../persistence/portal-analytics-time';
 import { PLATFORM_WORKSPACE_ID } from '../common/platform-workspace';
-import { readLlmConfigDoc } from '../persistence/llm-config-store';
+import { resolveWorkspaceModel } from './workspace-model';
 
 const MARKETING_STEPS: ExecutionStep[] = [
   { skill: 'Intent_Parser', time: '120ms', label: '多模态意图识别', detail: '解析群聊上下文，提取实体与 Action。' },
@@ -262,7 +260,7 @@ export class ExecutionsService {
     const planSteps = (params.planSteps ?? []).map((s) => s.trim()).filter(Boolean);
     const executionId = `exec_${Date.now()}_${randomBytes(4).toString('hex')}`;
     const startedAt = new Date().toISOString();
-    const llmConfig = await this.resolveLlmConfig(workspaceId, params.model);
+    const llmConfig = await resolveWorkspaceModel(this.prisma, params.model);
     const allowScripted =
       process.env.ALLOW_SCRIPTED_EXECUTION === '1' ||
       process.env.ALLOW_SCRIPTED_EXECUTION === 'true';
@@ -320,41 +318,6 @@ export class ExecutionsService {
     yield* this.runScriptedStream(base, params, agentType, agentName, planSteps, signal);
   }
 
-  /** 工作区模型凭证优先；未指定模型且工作区无凭证时才回退部署环境。 */
-  private async resolveLlmConfig(
-    workspaceId: string,
-    requestedModel?: string,
-  ): Promise<NestLlmRuntimeConfig | null> {
-    const doc = await readLlmConfigDoc(this.prisma);
-    const fromDoc = nestLlmConfigFromDoc(doc, requestedModel);
-    if (fromDoc) return fromDoc;
-    // A seeded/empty document should not disable deployment fallback. Once a
-    // workspace has stored any key, however, a missing selected-model key is a
-    // real configuration error rather than permission to mix credentials.
-    // An explicit model is an assertion from the model page/chat selector;
-    // never hide a missing per-model key behind the deployment fallback.
-    const hasRequestedModel =
-      typeof requestedModel === 'string' && requestedModel.trim().length > 0;
-    if (hasRequestedModel || this.hasWorkspaceLlmCredential(doc)) return null;
-    return nestLlmConfigFromEnv();
-  }
-
-  /** 只判断是否存在任一工作区凭证，不读取或记录其内容。 */
-  private hasWorkspaceLlmCredential(payload: unknown): boolean {
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
-    const p = payload as Record<string, unknown>;
-    if (typeof p.apiKey === 'string' && p.apiKey.trim()) return true;
-    for (const list of [p.platformModels, p.customModels]) {
-      if (!Array.isArray(list)) continue;
-      if (list.some((item) => {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
-        const key = (item as Record<string, unknown>).apiKey;
-        return typeof key === 'string' && key.trim().length > 0;
-      })) return true;
-    }
-    return false;
-  }
-
   async testLlmConnection(
     workspaceId: string,
     requestedModel?: string,
@@ -381,7 +344,7 @@ export class ExecutionsService {
         diagnostics: emptyLlmDiagnostics('config'),
       };
     }
-    const config = candidateConfig ?? await this.resolveLlmConfig(workspaceId, requestedModel);
+    const config = candidateConfig ?? await resolveWorkspaceModel(this.prisma, requestedModel);
     if (!config) {
       return {
         ok: false,
@@ -497,7 +460,7 @@ export class ExecutionsService {
       securityScan: input.securityScan,
     };
     const rulesReport = buildRulesEvaluation(normalized);
-    const config = await this.resolveLlmConfig(workspaceId);
+    const config = await resolveWorkspaceModel(this.prisma);
     if (!config) {
       return {
         ...rulesReport,
@@ -542,7 +505,7 @@ export class ExecutionsService {
     if (!message) {
       return { ok: false as const, message: input.source === 'agent-material' ? '未读取到上传材料的正文' : '请先填写名称、描述或 Skill 正文' };
     }
-    const config = await this.resolveLlmConfig(workspaceId);
+    const config = await resolveWorkspaceModel(this.prisma);
     if (!config) {
       return { ok: false as const, message: '当前工作区未配置可用大模型，无法提炼标签' };
     }

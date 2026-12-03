@@ -1,5 +1,5 @@
 /**
- * [INPUT]: Prisma 资产表、Skill 版本及可见范围。
+ * [INPUT]: Prisma 资产表、Skill 版本、版本下载设置及可见范围。
  * [OUTPUT]: 资产目录读写与组织范围查询。
  * [POS]: 目录接口和快照接口共用数据库映射。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -34,7 +34,7 @@ interface AssetSpec {
 /** 资产 JSON 自带的时间字符串；行时间 createdAt / updatedAt 由库维护 */
 const SOURCE_TIME: Record<string, string> = { createdAt: 'sourceCreatedAt', updatedAt: 'sourceUpdatedAt' };
 /** 非空且有库默认值的列：快照缺省时写默认值 */
-const COLUMN_DEFAULTS: Record<string, unknown> = { invokes: 0 };
+const COLUMN_DEFAULTS: Record<string, unknown> = { invokes: 0, executionMode: 'prompt' };
 
 const OWNERSHIP = {
   publisher: 'string',
@@ -69,10 +69,10 @@ const SPECS: Record<AssetKind, AssetSpec> = {
       ...OWNERSHIP,
       nameZh: 'string', nameEn: 'string', descZh: 'string', descEn: 'string', callable: 'bool',
       featuredInDoTask: 'bool', featuredInMssMarket: 'bool', businessScenarioId: 'string', homepageUrl: 'string', downloadUrl: 'string', invokes: 'int', iconUrl: 'string', accentColor: 'string',
-      searchKeywords: 'json', instructions: 'string', planSteps: 'json', usageNotes: 'string', packageBlob: 'json',
+      executionMode: 'string', searchKeywords: 'json', instructions: 'string', planSteps: 'json', usageNotes: 'string', packageBlob: 'json',
       traceEvaluation: 'json', updatedBy: 'string', createdAt: 'string', updatedAt: 'string',
     },
-    detailKeys: ['cases', 'caseAttachments', 'envInfo', 'securityScan', 'hubTags', 'sourceLabel'],
+    detailKeys: ['cases', 'caseAttachments', 'envInfo', 'securityScan', 'hubTags', 'sourceLabel', 'versionDownloads'],
   },
   agent: {
     model: 'agent',
@@ -113,7 +113,7 @@ const SPECS: Record<AssetKind, AssetSpec> = {
 };
 
 const SKILL_VERSION_FIELDS: Record<string, FieldType> = {
-  version: 'string', notes: 'string', status: 'string', packageBlob: 'json', publishedAt: 'string',
+  executionMode: 'string', version: 'string', notes: 'string', status: 'string', packageBlob: 'json', publishedAt: 'string',
 };
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -129,6 +129,42 @@ function typeMatches(type: FieldType, value: unknown): boolean {
 
 function invalid(kind: string, id: string, reason: string): never {
   throw new BadRequestException(`invalid_${kind}:${id || '(无 id)'}:${reason}`);
+}
+
+function downloadUrlFrom(skillId: string, value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    invalid('skill', skillId, 'downloadUrl_http_url_required');
+  }
+  if (trimmed.length > 2048 || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+    invalid('skill', skillId, 'downloadUrl_http_url_required');
+  }
+  return trimmed;
+}
+
+/** 默认使用本版本归档包，只保存隐藏按钮或自定义下载链接的设置。 */
+function versionDownloadsFrom(skillId: string, value: unknown): JsonRecord[] {
+  if (!Array.isArray(value)) invalid('skill', skillId, 'versionDownloads_must_be_array');
+  const settings: JsonRecord[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.version !== 'string') invalid('skill', skillId, 'versionDownloads_version_required');
+    const version = item.version.trim();
+    const key = version.replace(/^(?:v\s*)+/i, '').toLowerCase();
+    if (!key) invalid('skill', skillId, 'versionDownloads_version_required');
+    if (seen.has(key)) invalid('skill', skillId, `duplicate_versionDownloads_${version}`);
+    seen.add(key);
+    if (Object.keys(item).some(field => !['version', 'url', 'hidden'].includes(field))) invalid('skill', skillId, 'unknown_versionDownloads_field');
+    if (item.hidden !== undefined && typeof item.hidden !== 'boolean') invalid('skill', skillId, 'versionDownloads_hidden_must_be_bool');
+    if (item.url !== undefined && typeof item.url !== 'string') invalid('skill', skillId, 'versionDownloads_url_must_be_string');
+    const url = typeof item.url === 'string' ? downloadUrlFrom(skillId, item.url) : null;
+    if (item.hidden || url) settings.push({ version, ...(item.hidden ? { hidden: true } : {}), ...(url ? { url } : {}) });
+  }
+  return settings;
 }
 
 /** 资产 JSON → 行数据（不含 position / 子表）。未知键、类型不符、必填缺失都拒绝。 */
@@ -153,7 +189,10 @@ function toColumns(kind: AssetKind, raw: unknown, specials: readonly string[]): 
       if (key === 'sourceLabel' && value !== null && typeof value !== 'string') {
         invalid(kind, id, 'sourceLabel_must_be_string');
       }
-      if (value !== null) detail[key] = value;
+      if (key === 'versionDownloads' && value !== null) {
+        const settings = versionDownloadsFrom(id, value);
+        if (settings.length) detail[key] = settings;
+      } else if (value !== null) detail[key] = value;
     } else if (specials.includes(key)) {
       special[key] = value;
     } else {
@@ -161,14 +200,7 @@ function toColumns(kind: AssetKind, raw: unknown, specials: readonly string[]): 
     }
   }
   if (kind === 'skill' && typeof data.downloadUrl === 'string') {
-    const value = data.downloadUrl.trim();
-    if (value) {
-      try {
-        const url = new URL(value);
-        if (value.length > 2048 || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error();
-      } catch { invalid(kind, id, 'downloadUrl_http_url_required'); }
-    }
-    data.downloadUrl = value || null;
+    data.downloadUrl = downloadUrlFrom(id, data.downloadUrl);
   }
   if (!id) invalid(kind, id, 'id_required');
   for (const key of Object.keys(spec.required)) {
@@ -190,6 +222,7 @@ function fromColumns(kind: AssetKind, row: JsonRecord): JsonRecord {
   const out: JsonRecord = {};
   for (const key of [...Object.keys(spec.required), ...Object.keys(spec.optional)]) {
     const value = row[SOURCE_TIME[key] ?? key];
+    if (key === 'executionMode' && value === 'prompt') continue;
     if (value !== null && value !== undefined) out[key] = value;
   }
   if (spec.detailKeys && isRecord(row.detail)) {
@@ -308,7 +341,7 @@ export function assetFromRow(kind: AssetKind, row: JsonRecord): JsonRecord {
     out.versions = (row.versions as JsonRecord[]).map((version) =>
       Object.fromEntries(
         Object.keys(SKILL_VERSION_FIELDS)
-          .filter((key) => version[key] !== null && version[key] !== undefined)
+          .filter((key) => version[key] !== null && version[key] !== undefined && !(key === 'executionMode' && version[key] === 'prompt'))
           .map((key) => [key, version[key]]),
       ),
     );

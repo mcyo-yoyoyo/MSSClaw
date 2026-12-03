@@ -15,6 +15,7 @@ const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8
 
 type SkillRuntimeModule = {
   isSkillCallable: (skill: { published: boolean; callable?: boolean }) => boolean;
+  isSkillRunnable: (skill: Record<string, unknown>) => boolean;
 };
 
 let vite: ViteDevServer;
@@ -73,4 +74,17 @@ test('Skill 调用只打开当前页面对话抽屉，不创建任务或跳转',
   const handler = appSource.slice(start, end);
   assert.match(handler, /setSkillChatDrawer\(\{ skill: currentSkill, open: true \}\)/);
   assert.doesNotMatch(handler, /createAgentTaskSession|goToTaskWithTransit/);
+});
+
+
+test('脚本和 Agent 运行要求归档包，对话继续使用原运行判定', () => {
+  const base = { published: true, callable: true, command: '', instructions: '' };
+  for (const executionMode of ['agent', 'script']) {
+    assert.equal(skillRuntime.isSkillRunnable({ ...base, executionMode, packageBlob: { id: 'blob' } }), true);
+    assert.equal(skillRuntime.isSkillRunnable({ ...base, executionMode, version: '1', packageBlob: { id: 'blob' }, versions: [{ version: '1', status: 'retired' }] }), false);
+    assert.equal(skillRuntime.isSkillRunnable({ ...base, executionMode, instructions: '手册', downloadUrl: '/external' }), false);
+    assert.equal(skillRuntime.isSkillRunnable({ ...base, executionMode, packageBlob: { id: 'blob' }, callable: false }), false);
+  }
+  assert.equal(skillRuntime.isSkillRunnable({ ...base, command: '/总结' }), true);
+  assert.equal(skillRuntime.isSkillRunnable({ ...base, packageBlob: { id: 'blob' } }), false);
 });

@@ -7,8 +7,8 @@
 | `persistence.module.ts` | 注册持久层控制器和服务。 |
 | `persistence.controller.ts` | 提供集市快照、互动、会话、收件箱、门户内容和文件接口。 |
 | `persistence.service.ts` | 协调目录写入、集市读取和互动记录的数据库事务。 |
-| `catalog.controller.ts` | 按成员归属读取目录。持有配置 Skill 菜单读权限的成员可导出全量明细。 |
-| `asset-catalog.ts` | 映射目录资产和归属标签，构造成员可见范围。 |
+| `catalog.controller.ts` | 按成员归属读取目录。成员提报本人草稿，配置菜单控制发布和导出。 |
+| `asset-catalog.ts` | 映射目录资产和归属标签。校验 Skill 总下载链接和版本下载设置。 |
 | `skill-export-statistics.ts` | 为全量 Skill 清单汇总互动统计。旧统计接口仅汇总成员可见的 Skill。 |
 | `skill-sheet-update.ts` | 在导入事务中锁定已有 Skill，按表格差异更新字段。 |
 | `marketplace-center-sync.ts` | 将集市中的 Skill、Agent 和工具映射为配置中心记录。 |
@@ -25,6 +25,8 @@
 | `me.controller.ts` | 提供当前成员的收藏、最近使用和隐藏条目接口。 |
 | `personal-data.ts` | 读写成员个人集市记录。 |
 | `chat-session-store.ts` | 按成员读取聊天会话，持久化和导入会话。 |
+| `skill-snapshot-access.ts` | 对比新旧可执行配置、版本下载设置及归属，校验快照写入权限。 |
+| `read-blob.ts` | 限量读取对象。入库和入队共用可执行包校验。 |
 | `blob-store.service.ts` | 存取上传文件和资源包，校验删除凭证。 |
 | `platform-docs.controller.ts` | 提供平台文档和成员认证接口。 |
 | `platform-docs.service.ts` | 按文档类型读写平台数据，验证成员登录和会话。 |

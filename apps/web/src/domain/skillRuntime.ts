@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取发布状态、执行包和提示词正文。
+ * [OUTPUT]: 提供在线调用判定和对话上下文。
+ * [POS]: 货架与对话共用 Skill 能力判定。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import type { PrototypeSkillSeed } from '@/domain/prototype/types';
 import { useMarketplaceStore } from '@/stores/marketplaceStore';
 import { getSkillPack } from '@/domain/skills/catalog';
@@ -26,17 +32,21 @@ export function isSkillCallable(
   );
 }
 
-/** 在线执行至少需要 Skill 正文或可解析的 slash command。 */
+/** 对话使用正文或命令，脚本和 Agent 使用已归档的包。 */
 export function hasSkillExecutionBody(
-  skill: Pick<PrototypeSkillSeed, 'instructions' | 'command'>,
+  skill: Pick<PrototypeSkillSeed, 'instructions' | 'command' | 'executionMode' | 'packageBlob'>,
 ): boolean {
+  if (skill.executionMode === 'script' || skill.executionMode === 'agent') return Boolean(skill.packageBlob?.id);
   return Boolean(skill.instructions?.trim() || skill.command?.trim());
 }
 
 /** 业务端统一的 Skill 可执行判定。 */
 export function isSkillRunnable(
-  skill: Pick<PrototypeSkillSeed, 'published' | 'callable' | 'instructions' | 'command'>,
+  skill: Pick<PrototypeSkillSeed, 'published' | 'callable' | 'instructions' | 'command' | 'executionMode' | 'packageBlob' | 'versions' | 'version'>,
 ): boolean {
+  if (skill.executionMode === 'agent' || skill.executionMode === 'script') {
+    if (skill.versions?.some((row) => row.version === skill.version && row.status === 'retired')) return false;
+  }
   return isSkillCallable(skill) && hasSkillExecutionBody(skill);
 }
 

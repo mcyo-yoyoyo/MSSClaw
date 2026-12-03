@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 读取 Skill 目录、归档包和审批状态。
  * [OUTPUT]: 导出 SkillEditorModal 供单个 Skill 编辑与提报。
- * [POS]: 维护 Skill 来源、文件包和版本。保存后确认审批写入。
+ * [POS]: 维护 Skill 来源、运行方式、文件包和版本。保存后确认审批写入。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { archiveSkillVersion } from '@/domain/skillVersionArchive';
@@ -15,6 +15,7 @@ import {
   FormSelect,
   FormTextarea,
   SkillSourceField,
+  SkillExecutionModeField,
 } from '@/components/center/CenterFormFields';
 import type { PrototypeSkillSeed } from '@/domain/prototype/types';
 import type { DeptId, RegionId } from '@/domain/orgTaxonomy';
@@ -447,6 +448,10 @@ export function SkillEditorModal({ target, onClose }: SkillEditorModalProps) {
   const validateStep = (s: WizardStep): boolean => {
     if (s === 1) {
       const zh = (form.nameZh || form.name || '').trim();
+      if (form.executionMode && form.executionMode !== 'prompt' && !form.packageBlob?.id) {
+        showToast('请上传该运行方式所需的 Skill 包');
+        return false;
+      }
       if (!zh) {
         showToast('请填写中文名称');
         return false;
@@ -890,6 +895,7 @@ export function SkillEditorModal({ target, onClose }: SkillEditorModalProps) {
                 />
               </FormField>
             </div>
+            <SkillExecutionModeField value={form.executionMode} onChange={(executionMode) => setForm({ ...form, executionMode })} />
             <SkillSourceField
               value={form.sourceType}
               onChange={(sourceType) => setForm({ ...form, sourceType })}

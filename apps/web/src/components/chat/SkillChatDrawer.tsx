@@ -1,3 +1,11 @@
+/**
+ * [INPUT]: 读取所选 Skill、成员身份和已有对话记录。
+ * [OUTPUT]: 展示提示词对话或版本化的运行面板。
+ * [POS]: 连接集市调用按钮与对应执行入口。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+import { SkillRunPanel } from '@/features/skill/SkillRunPanel';
+import { useSessionStore } from '@/stores/sessionStore';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { streamExecution } from '@/api/agentRuntime';
 import { MessageBubble } from '@/components/chat/MessageBubble';
@@ -100,6 +108,10 @@ export function SkillChatDrawer({ skill, open, onClose, onSkillChange }: SkillCh
   const [resizing, setResizing] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
+  const memberId = useSessionStore((state) => state.user?.id ?? '');
+  const runScope = JSON.stringify([memberId, skill?.id, skill?.version]);
+  const [fallbackScope, setFallbackScope] = useState('');
+  const packageRun = (skill?.executionMode === 'agent' || skill?.executionMode === 'script') && fallbackScope !== runScope;
   const [running, setRunning] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [historyChats, setHistoryChats] = useState<ChatConfig[]>([]);
@@ -142,16 +154,25 @@ export function SkillChatDrawer({ skill, open, onClose, onSkillChange }: SkillCh
       setDraft('');
       return;
     }
+
     runRef.current?.controller.abort();
     runRef.current = null;
     setRunning(false);
     setDraft('');
+    if (packageRun) {
+      setMessages([]);
+      setShowHistory(false);
+      setHistoryReady(false);
+      return;
+    }
     const initialName = skillDisplayName(skill);
     const initialMessages: ChatMessage[] = [
       {
         role: 'agent',
         name: initialName,
-        text: `已打开「${initialName}」对话，请描述你的目标或问题。`,
+        text: fallbackScope === runScope
+          ? '脚本执行未启用，已切换为提示词对话。'
+          : `已打开「${initialName}」对话，请描述你的目标或问题。`,
       },
     ];
     setMessages(initialMessages);
@@ -168,10 +189,10 @@ export function SkillChatDrawer({ skill, open, onClose, onSkillChange }: SkillCh
     return () => {
       active = false;
     };
-  }, [skill?.id]);
+  }, [runScope, packageRun]);
 
   useEffect(() => {
-    if (!skill || !historyReady || messages.some((message) => message.streaming)) return;
+    if (packageRun || !skill || !historyReady || messages.some((message) => message.streaming)) return;
     const id = `skill:${skill.id}`;
     const chat: ChatConfig = {
       id,
@@ -190,10 +211,11 @@ export function SkillChatDrawer({ skill, open, onClose, onSkillChange }: SkillCh
     persistedChatsRef.current = next;
     setHistoryChats(Object.values(next).filter((candidate) => candidate.id.startsWith('skill:')));
     scheduleSaveSessions(next);
-  }, [displayName, historyReady, messages, skill]);
+  }, [displayName, historyReady, messages, skill, packageRun]);
 
   useEffect(() => {
     if (open) return;
+    setFallbackScope('');
     setShowHistory(false);
     const run = runRef.current;
     if (!run) return;
@@ -407,7 +429,7 @@ export function SkillChatDrawer({ skill, open, onClose, onSkillChange }: SkillCh
           <span className="absolute bottom-0 left-1/2 top-0 w-px -translate-x-1/2 bg-zinc-300/0 transition-colors group-hover:bg-zinc-300/70" />
         </div>
         <header className="flex shrink-0 items-center justify-end gap-1 border-b border-black/[0.06] bg-white px-3 py-2">
-          <button
+          {!packageRun && <button
             type="button"
             onClick={() => setShowHistory((current) => !current)}
             className={cn(
@@ -420,7 +442,7 @@ export function SkillChatDrawer({ skill, open, onClose, onSkillChange }: SkillCh
             aria-pressed={showHistory}
           >
             <i className="fa-solid fa-clock-rotate-left" />
-          </button>
+          </button>}
           <button
             type="button"
             onClick={onClose}
@@ -431,7 +453,10 @@ export function SkillChatDrawer({ skill, open, onClose, onSkillChange }: SkillCh
           </button>
         </header>
 
-        <div ref={messagesRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 scroll-hidden">
+        {packageRun ? (
+          <SkillRunPanel key={runScope} skill={skill} memberId={memberId}
+            onFallback={() => setFallbackScope(runScope)} />
+        ) : <div ref={messagesRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 scroll-hidden">
           {showHistory ? (
             <div>
               <h2 className="mb-3 text-[14px] font-semibold text-zinc-900">对话历史</h2>
@@ -484,9 +509,9 @@ export function SkillChatDrawer({ skill, open, onClose, onSkillChange }: SkillCh
               描述你的目标，开始对话
             </div>
           )}
-        </div>
+        </div>}
 
-        {!showHistory ? <footer className="shrink-0 border-t border-zinc-200/90 bg-white p-3">
+        {!packageRun && !showHistory ? <footer className="shrink-0 border-t border-zinc-200/90 bg-white p-3">
           <div className="mb-2 flex items-center gap-1.5 px-1 text-[10px] text-zinc-400">
             <i className="fa-solid fa-robot text-zinc-500" />
             <label className="sr-only" htmlFor="skill-chat-drawer-skill">选择 Skill</label>

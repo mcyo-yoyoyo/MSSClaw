@@ -23,6 +23,7 @@
 | `personalDataApi.ts` | 读写用户个人数据。 |
 | `platformDocsApi.ts` | 对接平台配置文档的存取。 |
 | `portalAnalyticsApi.ts` | 记录门户访问并查询统计。 |
+| `skillRuns.ts` | 按成员身份上传输入、固定版本并读取运行结果。 |
 | `skillEvaluationApi.ts` | 请求 Skill 评测结果。 |
 | `skillHubTagApi.ts` | 提交 Skill 或 Agent 材料正文，读取受控标签。 |
 | `workspaceApi.ts` | 读取平台资源树和对话目录。 |

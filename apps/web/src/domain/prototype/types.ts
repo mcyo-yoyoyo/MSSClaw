@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 平台资产及组织归属的类型定义。
  * [OUTPUT]: Skill、Agent、Tool 等业务类型。
- * [POS]: 前端目录数据契约。执行包引用可携带材料标签。
+ * [POS]: 前端目录数据契约。Skill 分别保存版本归档与下载展示设置，执行包引用可携带材料标签。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 /** 与根目录 index.html 设计稿对齐的原始种子类型（单一数据源） */
@@ -218,11 +218,14 @@ export interface PrototypeAgentSeed {
   capabilityTypeIds?: AgentCapabilityTypeId[];
 }
 
+export type SkillExecutionMode = 'prompt' | 'script' | 'agent';
+
 export interface PrototypeSkillSeed extends AssetOwnershipFields {
   /** 明细表填写的具体来源，保留平台名称等原文。 */
   sourceLabel?: string;
   /** 配置后详情页下载优先跳转此地址；留空使用 Skill 包。 */
   downloadUrl?: string;
+  executionMode?: SkillExecutionMode;
   id: string;
   /**
    * 主展示名（兼容旧数据）——写入时与 nameZh 同步；列表默认展示中文。
@@ -297,6 +300,8 @@ export interface PrototypeSkillSeed extends AssetOwnershipFields {
   envInfo?: SkillEnvInfo;
   /** 版本清单（完整产品；当前版本仍以 version 字段为准） */
   versions?: SkillVersionRecord[];
+  /** 详情「版本」页中具有自定义链接或隐藏按钮的版本。 */
+  versionDownloads?: SkillVersionDownloadSetting[];
   /** 安全扫描结果（对接 IT 后写入；缺省视为未上线） */
   securityScan?: {
     status: 'not_connected' | 'pending' | 'passed' | 'failed';
@@ -311,8 +316,15 @@ export interface PrototypeSkillSeed extends AssetOwnershipFields {
   updatedBy?: string;
 }
 
+export interface SkillVersionDownloadSetting {
+  version: string;
+  hidden?: boolean;
+  url?: string;
+}
+
 /** Skill 历史版本行 */
 export interface SkillVersionRecord {
+  executionMode?: SkillExecutionMode;
   version: string;
   notes?: string;
   publishedAt?: string;

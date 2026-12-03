@@ -12,8 +12,8 @@
 | `CatalogAgentDetailModal.tsx` | Agent 详情默认打开案例与方案包。文件页复用 Skill 执行包文件树，版本页提供原包下载。 |
 | `CatalogAgentMaterials.tsx` | 展示上传材料的识别标签、附件预览和关联案例。原件与预览件分开选取。 |
 | `MarketAgentDetailModal.tsx` | 展示场景 Agent 的案例、演示步骤和运行入口。 |
-| `MarketSkillDetailModal.tsx` | 展示 Skill 详情，按所选版本下载资源包。 |
+| `MarketSkillDetailModal.tsx` | 展示 Skill 详情。按版本下载设置显示按钮，优先打开该版本链接，其次下载归档包。 |
 | `MarketSubmitModal.tsx` | 提报外部工具和内部办公工具。 |
-| `MarketSkillSubmitModal.tsx` | 在 Skill Hub 新建待审批的 Skill 草稿。 |
+| `MarketSkillSubmitModal.tsx` | 在 Skill Hub 提报 Skill，保存运行方式和原包后提交审批。 |
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

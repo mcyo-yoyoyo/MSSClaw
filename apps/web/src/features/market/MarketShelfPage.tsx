@@ -1228,13 +1228,7 @@ export function MarketShelfPage({
           layout="stack"
           tone={kind === 'projects' ? 'projects' : kind}
           title={meta.label}
-          subtitle={
-            kind === 'external'
-              ? null
-              : kind === 'internal'
-                ? '按场景选公司工具'
-                : '暂不支持在线执行，相关能力敬请期待，可下载文件包使用'
-          }
+          subtitle={kind === 'internal' ? '按场景选公司工具' : null}
           tip={
             kind === 'external'
               ? (

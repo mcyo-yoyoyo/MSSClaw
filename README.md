@@ -24,7 +24,7 @@ MSSClaw 按“React 前端 + Nest API”运行。共享业务数据写入 Postgr
 
 ### 环境要求
 
-- Node.js 20（CI 使用版本）
+- API 和 Skill Worker 使用 Node.js 22.19 或更高的兼容版本（当前锁定的 undici 需要 22.19+）
 - npm 10 或兼容版本
 - Docker（本机运行文件存储 MinIO）
 
@@ -49,6 +49,8 @@ Copy-Item deploy\api.env.example apps\api\.env
 npm run prisma:generate --workspace @mss-claw/api
 npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
 ```
+
+Windows 内网运行网页 Skill 的主机分工和 PowerShell 启动命令见[部署手册](deploy/LAN-PRODUCTION.md#windows-skill)。
 
 ### 按环境启动（前后端分开）
 
@@ -285,6 +287,7 @@ npm run build
 ## 文档
 
 - [`docs/GUIDE.md`](./docs/GUIDE.md)：产品使用与开发指南
+- [`docs/prd-feature-inventory.md`](./docs/prd-feature-inventory.md)：功能清单 PRD，按模块列出各功能的增删改查
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md)：系统架构与演进方向
 - [`deploy/LAN-PRODUCTION.md`](./deploy/LAN-PRODUCTION.md)：内网部署手册
 - [`docs/PERFORMANCE.md`](./docs/PERFORMANCE.md)：容量、并发和已知边界

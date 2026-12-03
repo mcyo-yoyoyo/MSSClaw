@@ -1,5 +1,13 @@
+/**
+ * [INPUT]: 读取 Skill 资料、原包上传和审批入口。
+ * [OUTPUT]: 提交版本更新或下架申请，提供版本下载设置入口。
+ * [POS]: Skill 运营页和详情预览共用的更新弹窗。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { formatVersion } from '@/domain/formatVersion';
-import { useEffect, useState } from 'react';
+import { useId, useState } from 'react';
+import { SkillVersionDownloadPanel } from './SkillVersionDownloadPanel';
+import { cn } from '@/lib/utils';
 import { CenterModal } from '@/components/center/CenterShell';
 import { FormField, FormInput, FormTextarea } from '@/components/center/CenterFormFields';
 import type { PrototypeSkillSeed } from '@/domain/prototype/types';
@@ -18,41 +26,38 @@ import { packageZipErrorMessage } from '@/domain/safeZip';
 
 export type SkillOpsRequestKind = 'update' | 'unpublish';
 
-/**
- * 配置 Skill · 发起更新上架 / 下架审批（不可一键直接上下架）
- */
-export function SkillOpsRequestModal({
-  skill,
-  kind,
-  onClose,
-}: {
+interface SkillOpsRequestModalProps {
   skill: PrototypeSkillSeed | null;
   kind: SkillOpsRequestKind | null;
+  onClose: () => void;
+}
+
+export function SkillOpsRequestModal({ skill, kind, onClose }: SkillOpsRequestModalProps) {
+  if (!skill || !kind) return null;
+  return <SkillOpsSession key={`${skill.id}/${kind}`} skill={skill} kind={kind} onClose={onClose} />;
+}
+
+function SkillOpsSession({ skill, kind, onClose }: {
+  skill: PrototypeSkillSeed;
+  kind: SkillOpsRequestKind;
   onClose: () => void;
 }) {
   const showToast = useMarketplaceStore((s) => s.showToast);
   const openApproval = useAssetApprovalStore((s) => s.openApproval);
-  const [targetVersion, setTargetVersion] = useState('');
+  const [targetVersion, setTargetVersion] = useState(skill.version || '1.0.0');
   const [note, setNote] = useState('');
   const [packageFile, setPackageFile] = useState<File | null>(null);
   const [unpublishMode, setUnpublishMode] = useState<'all' | 'versions'>('all');
   const [unpublishVersions, setUnpublishVersions] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (!skill || !kind) return;
-    setTargetVersion(skill.version || '1.0.0');
-    setNote('');
-    setPackageFile(null);
-    setUnpublishMode('all');
-    setUnpublishVersions([]);
-    setSubmitting(false);
-  }, [skill, kind]);
-
-  if (!skill || !kind) return null;
+  const [section, setSection] = useState<'update' | 'downloads'>('update');
+  const [savingDownloads, setSavingDownloads] = useState(false);
+  const downloadFormId = useId();
 
   const isUpdate = kind === 'update';
-  const title = isUpdate ? '发起更新上架申请' : '发起下架申请';
+  const downloadsOpen = isUpdate && section === 'downloads';
+  const title = isUpdate ? '更新 Skill' : '发起下架申请';
 
   const submit = async () => {
     if (isUpdate) {
@@ -148,6 +153,7 @@ export function SkillOpsRequestModal({
   };
 
   const handleClose = () => {
+    if (savingDownloads) return;
     if (submitting) {
       showToast('完整 Skill 包正在上传，请稍候');
       return;
@@ -171,14 +177,21 @@ export function SkillOpsRequestModal({
           >
             取消
           </button>
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={submitting}
-            className="apple-btn-primary rounded-xl px-4 py-2 text-[12px] font-semibold text-white"
-          >
-            {submitting ? '正在上传…' : '提交审批'}
-          </button>
+          {downloadsOpen ? (
+            <button type="submit" form={downloadFormId} disabled={savingDownloads}
+              className="apple-btn-primary rounded-xl px-4 py-2 text-[12px] font-semibold text-white disabled:opacity-50">
+              {savingDownloads ? '保存中…' : '保存下载设置'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={submitting}
+              className="apple-btn-primary rounded-xl px-4 py-2 text-[12px] font-semibold text-white"
+            >
+              {submitting ? '正在上传…' : '提交审批'}
+            </button>
+          )}
         </>
       }
     >
@@ -189,41 +202,61 @@ export function SkillOpsRequestModal({
           <span className="mx-1.5 text-zinc-300">·</span>
           <span className="font-mono text-[11px] text-zinc-500">{skill.id}</span>
         </p>
+        {isUpdate && (
+          <nav aria-label="Skill 更新设置" className="flex gap-1 rounded-xl bg-zinc-100 p-1">
+            {([
+              ['update', '更新上架申请'],
+              ['downloads', '版本下载管理'],
+            ] as const).map(([id, label]) => (
+              <button key={id} type="button" aria-current={section === id ? 'page' : undefined}
+                disabled={submitting || savingDownloads} onClick={() => setSection(id)}
+                className={cn('flex-1 rounded-lg px-3 py-2 text-xs font-medium', section === id
+                  ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800')}>
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
         {isUpdate ? (
           <>
-            <FormField label="目标版本号" hint="终审通过后写入当前版本">
-              <FormInput
-                value={targetVersion}
-                onChange={(e) => setTargetVersion(e.target.value)}
-                placeholder="例如 1.1.0"
-              />
-            </FormField>
-            <FormField label="更新 / 新增功能说明" hint="必填；随审批单流转">
-              <FormTextarea
-                rows={4}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="说明本次更新内容、影响范围与验证情况…"
-              />
-            </FormField>
-            <FormField
-              label="完整 Skill 包"
-              hint="必填；随审批单归档，支持 zip / rar / tar.gz（rar 会自动转为 zip）"
-            >
-              <input
-                type="file"
-                accept={`.zip,.tar,.gz,.tgz,${RAR_PACKAGE_ACCEPT},application/zip,application/gzip`}
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null;
-                  if (!file) {
-                    setPackageFile(null);
-                    return;
-                  }
-                  setPackageFile(file);
-                }}
-                className="block w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-[12px] text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-[11px] file:font-semibold file:text-white"
-              />
-            </FormField>
+            <div hidden={downloadsOpen} className="space-y-3">
+              <FormField label="目标版本号" hint="终审通过后写入当前版本">
+                <FormInput
+                  value={targetVersion}
+                  onChange={(e) => setTargetVersion(e.target.value)}
+                  placeholder="例如 1.1.0"
+                />
+              </FormField>
+              <FormField label="更新 / 新增功能说明" hint="必填；随审批单流转">
+                <FormTextarea
+                  rows={4}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="说明本次更新内容、影响范围与验证情况…"
+                />
+              </FormField>
+              <FormField
+                label="完整 Skill 包"
+                hint="必填；随审批单归档，支持 zip / rar / tar.gz（rar 会自动转为 zip）"
+              >
+                <input
+                  type="file"
+                  accept={`.zip,.tar,.gz,.tgz,${RAR_PACKAGE_ACCEPT},application/zip,application/gzip`}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    if (!file) {
+                      setPackageFile(null);
+                      return;
+                    }
+                    setPackageFile(file);
+                  }}
+                  className="block w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-[12px] text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-[11px] file:font-semibold file:text-white"
+                />
+              </FormField>
+            </div>
+            <div hidden={!downloadsOpen}>
+              <SkillVersionDownloadPanel skill={skill} formId={downloadFormId} saving={savingDownloads} onSavingChange={setSavingDownloads} />
+            </div>
           </>
         ) : (
           <>
@@ -264,7 +297,7 @@ export function SkillOpsRequestModal({
             </FormField>
           </>
         )}
-        <p className="rounded-lg border border-dashed border-amber-200 bg-amber-50/50 px-3 py-2 text-[11px] text-amber-900/80">
+        <p hidden={downloadsOpen} className="rounded-lg border border-dashed border-amber-200 bg-amber-50/50 px-3 py-2 text-[11px] text-amber-900/80">
           平台禁止一键直接上下架。须经「提交人 → 业务主管 → MSS 质量与运营」全部通过后，系统自动变更线上状态。
         </p>
       </div>

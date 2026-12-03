@@ -6,6 +6,14 @@
 
 `agentLifecycle.ts` 提供 Agent 成熟度选项，并为详情页选择使用入口。
 
+`markdownRender.ts` 转义 Markdown 正文，限定链接协议，并按调用方设置加载图片。
+
+## Skill 运行
+
+`skillVersionDownloads.ts` 为详情和运营提供相同的版本行。每行独立选择下载链接、归档包和按钮可见性。
+
+`skillRuntime.ts` 判定当前 Skill 可调用。`skillVersionArchive.ts` 为各版本保留原包与运行方式。`skillRun.ts` 校验执行状态、答复和事件。
+
 ## Agent 材料
 
 `agentMaterialTags.ts` 从上传原件提取正文并调用 Skill Hub 打标。案例附件和执行包引用分别保存识别结果，门户审批与详情复用原件引用。

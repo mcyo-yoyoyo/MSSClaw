@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 成员会话、菜单权限及目录持久层。
  * [OUTPUT]: 提供目录读写、全量 Skill 导出和可见范围内的统计。
- * [POS]: 校验配置 Skill 菜单读权限后提供导出数据。
+ * [POS]: 成员可提报本人的可执行草稿。配置版本下载设置需要目录编辑权限。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Body, Controller, Delete, ForbiddenException, Get, Header, Headers, Param, Patch, Post, Put, UnauthorizedException } from '@nestjs/common';
@@ -42,6 +42,16 @@ export class CatalogController {
     @Headers('authorization') authorization?: string,
     @Headers('x-session-token') xSessionToken?: string,
   ) {
+    const draft = body as { published?: unknown; executionMode?: unknown; publisherUserId?: unknown; versionDownloads?: unknown } | null;
+    const hasVersionDownloads = Array.isArray(draft?.versionDownloads) && draft.versionDownloads.length > 0;
+    if (resource === 'skills' && draft?.published === false && !hasVersionDownloads && (draft.executionMode === 'script' || draft.executionMode === 'agent')) {
+      const viewer = await this.viewer(authorization, xSessionToken);
+      if (!viewer) throw new UnauthorizedException('unauthorized');
+      if (draft.publisherUserId === viewer.id && viewer.platformRole !== 'viewer' &&
+          await canAccessMenu(this.prisma, viewer.platformRole, 'market-projects')) {
+        return this.persistence.createCatalogItem(resource, body, operationActorFrom(viewer));
+      }
+    }
     const user = await this.requireMenu(resource, true, authorization, xSessionToken);
     return this.persistence.createCatalogItem(resource, body, operationActorFrom(user));
   }

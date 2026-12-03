@@ -11,3 +11,5 @@ MSSClaw 为企业成员提供 Skill、Agent、办公工具和场景案例。仓�
 | `scripts/` | Windows 本地 Docker 启动脚本。 |
 
 开发与构建命令见 [README](README.md) 和 [根工作区配置](package.json)。工具详情的交互入口见[集市页面](apps/web/src/features/market/AGENTS.md)，客户端协议见[前端领域层](apps/web/src/domain/AGENTS.md)。
+
+网页执行由[运行 API](apps/api/src/executions/AGENTS.md)校验成员和版本。[独立 Worker](apps/api/src/skill-worker/AGENTS.md)领取任务并启动隔离容器。发布示例与部署命令见 [Skill 运行说明](docs/skill-sandbox-execution.md)。

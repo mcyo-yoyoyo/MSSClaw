@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 会话身份和事务内的资产变更。
+ * [OUTPUT]: 映射操作人、写入并查询审计记录。
+ * [POS]: 目录写入和快照授权共用操作人身份。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -8,6 +14,7 @@ export type OperationModule = 'skill' | 'agent' | 'tool' | 'office-scene';
 export type OperationAction = 'create' | 'update' | 'delete';
 
 export interface OperationActor {
+  id?: string;
   name: string;
   email?: string | null;
   role?: string | null;
@@ -53,6 +60,7 @@ const ACTION_LABEL: Record<OperationAction, string> = {
 };
 
 export function operationActorFrom(user: {
+  id?: unknown;
   name?: unknown;
   email?: unknown;
   platformRole?: unknown;
@@ -62,6 +70,7 @@ export function operationActorFrom(user: {
   const name = typeof user?.name === 'string' && user.name.trim() ? user.name.trim() : '未登录';
   return {
     name,
+    ...(typeof user?.id === 'string' ? { id: user.id } : {}),
     email: typeof user?.email === 'string' ? user.email : null,
     role: typeof user?.platformRole === 'string' ? user.platformRole : null,
     deptIds: Array.isArray(user?.deptIds) ? user.deptIds.filter((id): id is string => typeof id === 'string') : [],

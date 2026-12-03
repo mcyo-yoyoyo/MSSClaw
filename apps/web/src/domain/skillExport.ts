@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 读取 Skill 信息、互动统计和归档包。
- * [OUTPUT]: 生成独立包和批量明细，解析单项上传及历史归档。
+ * [OUTPUT]: 生成独立包和批量明细，识别上传包的运行方式与元数据。
  * [POS]: 连接运营导出、详情下载和编辑器的包格式。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -35,6 +35,7 @@ export function skillManifest(skill: PrototypeSkillSeed) {
   const featured = Boolean(skill.featuredInMssMarket ?? skill.featuredInDoTask);
   return {
     manifestVersion: '2.1',
+    ...(skill.executionMode ? { executionMode: skill.executionMode } : {}),
     format: 'mssclaw-skill-package',
     id: skill.id,
     name: skill.nameZh || skill.name,
@@ -182,7 +183,8 @@ export function skillOpsAnalyticsRow(
   const invokeCount = Number(skill.invokes) || 0;
   const published = !!skill.published;
   const callable = typeof skill.callable === 'boolean' ? skill.callable : published;
-  const hasBody = Boolean(skill.instructions?.trim());
+  const hasBody = skill.executionMode === 'script' || skill.executionMode === 'agent'
+    ? Boolean(skill.packageBlob?.id) : Boolean(skill.instructions?.trim());
   return {
     id: skill.id,
     nameZh: skill.nameZh || skill.name,
@@ -459,6 +461,7 @@ export function parseSkillImport(raw: unknown): PrototypeSkillSeed | null {
     // 导入默认草稿：不可调用、部门可见（需审批后上架/全部门可见）
     published: false,
     ...(typeof callable === 'boolean' ? { callable } : {}),
+    ...(o.executionMode === 'script' || o.executionMode === 'agent' ? { executionMode: o.executionMode } : {}),
     ...(typeof featured === 'boolean'
       ? { featuredInMssMarket: featured }
       : {}),
@@ -674,13 +677,13 @@ export async function parseSkillUpload(
 
     /* 先提取文件列表，判断是否为批量导出包 */
     const bulkOptions: PackageArchiveInspectionOptions = {
-      ...options,
       maxCompressedBytes: null,
+      ...options,
     };
     const files = await readPackageZipMetadata(buf, (path) => {
       const n = path.replace(/\\/g, '/');
       return (
-        n === 'manifest.json' ||
+        n === 'manifest.json' || n === 'skill.json' || n === 'mssclaw.manifest.json' ||
         n.endsWith('/mssclaw.manifest.json') ||
         n.endsWith('/SKILL.md') ||
         n === 'SKILL.md' ||
@@ -702,7 +705,16 @@ export async function parseSkillUpload(
 
     /* 单个 Skill 包 */
     const skill = parseSkillZipFiles(files);
-    return skill ? [skill] : [];
+    if (skill) return [skill];
+    // 固定脚本包可以只有入口清单和脚本，名称由提报人确认。
+    if (files['skill.json']) {
+      const manifest = JSON.parse(strFromU8(files['skill.json']));
+      if (manifest && typeof manifest.entry === 'string' && typeof manifest.runtime === 'string') {
+        const script = parseSkillImport({ name: file.name.replace(/\.zip$/i, ''), executionMode: 'script' });
+        if (script) return [script];
+      }
+    }
+    return [];
   }
 
   const text = await file.text();

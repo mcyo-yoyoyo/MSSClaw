@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 读当前成员、可选 Skill 来源和技能包解析结果。
  * [OUTPUT]: 导出 MarketSkillSubmitModal 供用户提报 Skill。
- * [POS]: 在 Skill Hub 创建待审批草稿并保留来源选择。
+ * [POS]: 在 Skill Hub 保存运行方式与原包，并提报审批。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import {
   FormTextarea,
   ModalActions,
   SkillSourceField,
+  SkillExecutionModeField,
 } from '@/components/center/CenterFormFields';
 import { OwnershipFormFields } from '@/components/center/OrgAssetFilters';
 import {
@@ -76,6 +77,7 @@ export function MarketSkillSubmitModal({
 }) {
   const user = useSessionStore((s) => s.user);
   const isAuthenticated = useSessionStore((s) => s.isAuthenticated);
+  const saveSkillNow = useMarketplaceStore((s) => s.saveSkillNow);
   const upsertSkill = useMarketplaceStore((s) => s.upsertSkill);
   const showToast = useMarketplaceStore((s) => s.showToast);
   const businessFilter = useMarketFilterStore((s) => s.businessFilter);
@@ -90,6 +92,7 @@ export function MarketSkillSubmitModal({
   const [ownerDeptIds, setOwnerDeptIds] = useState<DeptId[]>([]);
   const [ownerRegionId, setOwnerRegionId] = useState<RegionId | null>(null);
   const [visibility, setVisibility] = useState<SkillVisibility>('org');
+  const [executionMode, setExecutionMode] = useState<PrototypeSkillSeed['executionMode']>('prompt');
   const [callable, setCallable] = useState(false);
   const [featured, setFeatured] = useState(false);
   const [packName, setPackName] = useState<string | null>(null);
@@ -111,6 +114,7 @@ export function MarketSkillSubmitModal({
     setOwnerDeptIds([]);
     setOwnerRegionId(null);
     setVisibility('org');
+    setExecutionMode('prompt');
     setCallable(false);
     setFeatured(false);
     setPackName(null);
@@ -134,6 +138,7 @@ export function MarketSkillSubmitModal({
     setCommand(parsed.command || '');
     setInstructions(parsed.instructions || '');
     if (parsed.businessScenarioId) setBusinessId(parsed.businessScenarioId);
+    if (parsed.executionMode) setExecutionMode(parsed.executionMode);
     if (typeof parsed.callable === 'boolean') setCallable(parsed.callable);
     const parsedFeatured = parsed.featuredInMssMarket ?? parsed.featuredInDoTask;
     if (typeof parsedFeatured === 'boolean') setFeatured(parsedFeatured);
@@ -199,6 +204,10 @@ export function MarketSkillSubmitModal({
       return;
     }
 
+    if (executionMode !== 'prompt' && !packageFile) {
+      showToast('请上传该运行方式所需的 Skill 包');
+      return;
+    }
     const userName = getCurrentUserName() || user?.name || '业务用户';
     const userId = getCurrentUserId() || user?.id;
     const id = `skill-submit-${Date.now()}`;
@@ -276,13 +285,19 @@ export function MarketSkillSubmitModal({
         ownerRegionId,
         homepageUrl: undefined,
         businessScenarioId: businessId,
+        executionMode,
         callable,
         // 新配置只写 Skill Hub 精选字段；featuredInDoTask 仅保留旧数据读取兼容。
         featuredInMssMarket: featured,
       } as PrototypeSkillSeed);
 
       draft = syncSkillZhPrimary(draft);
-      upsertSkill(draft, true);
+      if (executionMode === 'agent' || executionMode === 'script') {
+        const result = await saveSkillNow(draft, true);
+        if (!result.synced) throw new Error(result.detail || '无法保存 Skill，请检查后端连接');
+      } else {
+        upsertSkill(draft, true);
+      }
       void evaluateAndPersistSkill(draft, (status, report) => {
         if (status === 'started') showToast('技能已提交，正在自动生成 TRACE 评测报告…');
         else if (status === 'completed') {
@@ -301,12 +316,12 @@ export function MarketSkillSubmitModal({
         reasons: ['publish_executable'],
       });
       showToast('技能已提报，进入发布审批');
-    } catch {
+    } catch (error) {
       if (uploadedPackage) {
         void deleteWorkspaceBlob(uploadedPackage).catch(() => undefined);
       }
       setSubmitting(false);
-      showToast('技能提报失败，请重试');
+      showToast(error instanceof Error ? error.message : '技能提报失败，请重试');
     }
   };
 
@@ -378,6 +393,7 @@ export function MarketSkillSubmitModal({
           </div>
         </div>
 
+        <SkillExecutionModeField value={executionMode} onChange={setExecutionMode} />
         <FormField label="技能名称">
           <FormInput
             value={name}
