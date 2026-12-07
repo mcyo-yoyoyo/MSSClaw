@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 读取已领取的 SkillRun、固定版本资源包和成员输入。
  * [OUTPUT]: 保存真实步骤、最终正文及成员私有产物。
- * [POS]: Worker 从准备到清理独占任务目录和容器。
+ * [POS]: 领取任务的 Worker 选择预装工具或独占容器。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { chmod, lstat, mkdir, readFile, readdir, rm, writeFile } from 'fs/promises';
@@ -14,8 +14,9 @@ import { SkillRunService } from './skill-run.service';
 import { blobBytes } from '../persistence/read-blob';
 import { resolveWorkspaceModel } from '../executions/workspace-model';
 import { runAgentSkill } from './agent-harness';
-import { extractPackage, validateAgentPackage, writePackageFiles, sandboxImage, unpackZip, MAX_PACKAGE_BYTES } from './package';
-import type { SandboxDriver, SandboxOptions } from './sandbox-driver';
+import { extractPackage, validateAgentPackage, validatePackage, nativeInputError, requireNativeScriptTool, writePackageFiles, sandboxImage, unpackZip, MAX_PACKAGE_BYTES } from './package';
+import type { SkillDriver, SandboxOptions } from './sandbox-driver';
+import { runNativeTableTool } from './native-table-task';
 
 // 私有父目录防止宿主上的其他账号接触输入。固定路径供过期租约回收。
 async function runDirectory(id: string) {
@@ -38,7 +39,7 @@ function outputMatcher(pattern: string) {
 export class SkillWorker {
   private readonly logger = new Logger(SkillWorker.name);
 
-  constructor(private readonly runs: SkillRunService, private readonly blobs: BlobStoreService, private readonly driver: SandboxDriver, private readonly workerId: string) {}
+  constructor(private readonly runs: SkillRunService, private readonly blobs: BlobStoreService, private readonly driver: SkillDriver, private readonly workerId: string) {}
 
   async execute(run: SkillRun, shutdown?: AbortSignal) {
     let root: string | undefined;
@@ -46,8 +47,14 @@ export class SkillWorker {
     let commitUncertain = false;
     const abort = new AbortController();
     const isAgent = run.executionMode === 'agent';
+    const sandboxDriver = 'native' in this.driver ? undefined : this.driver;
+    const local = sandboxDriver && process.env.SKILL_SANDBOX_DRIVER === 'local';
+    const nativeInputs = new Map<string, Buffer>();
     let timedOut = false;
     let deadline: NodeJS.Timeout | undefined;
+    const startDeadline = (seconds: number) => {
+      deadline = setTimeout(() => { timedOut = true; abort.abort(); }, seconds * 1000);
+    };
     const stop = () => abort.abort();
     shutdown?.addEventListener('abort', stop, { once: true });
     let heartbeatBusy = false;
@@ -70,25 +77,26 @@ export class SkillWorker {
       root = directory;
 
       const mounts = { skill: join(root, 'skill'), input: join(root, 'input'), output: join(root, 'output') };
-      for (const path of Object.values(mounts)) await mkdir(path, { mode: 0o755 });
-      if (process.env.SKILL_SANDBOX_DRIVER === 'local') await chmod(mounts.output, 0o777);
+      for (const path of sandboxDriver ? Object.values(mounts) : [mounts.output]) await mkdir(path, { mode: 0o755 });
+      if (local) await chmod(mounts.output, 0o777);
       if (isAgent) {
         const configured = Number(process.env.SKILL_AGENT_TIMEOUT_SEC || 180);
         const seconds = Number.isInteger(configured) && configured >= 1 && configured <= 1800 ? configured : 180;
-        deadline = setTimeout(() => { timedOut = true; abort.abort(new Error('agent_timeout')); }, seconds * 1000);
+        startDeadline(seconds);
       }
       const prepared = await step('prepare', async () => {
         const reference = run.packageBlob as { id: string };
         const pkg = await blobBytes(this.blobs, reference.id);
         let prepared;
         if (isAgent) {
-          if (!this.driver.withSession) throw new Error('agent_requires_container');
-          const { files, manifest, name } = validateAgentPackage(pkg.bytes);
-          await writePackageFiles(files, join(mounts.skill, name));
-          prepared = { mode: 'agent' as const, name, manifest };
+          if (sandboxDriver && !sandboxDriver.withSession) throw new Error('agent_requires_container');
+          const { files, manifest, name, instructions } = validateAgentPackage(pkg.bytes);
+          if (sandboxDriver) await writePackageFiles(files, join(mounts.skill, name));
+          prepared = { mode: 'agent' as const, name, instructions, manifest };
         } else {
-          const manifest = await extractPackage(pkg.bytes, mounts.skill);
-          const platform = process.env.SKILL_SANDBOX_DRIVER === 'local' ? process.platform : 'linux';
+          const manifest = sandboxDriver ? await extractPackage(pkg.bytes, mounts.skill) : validatePackage(pkg.bytes).manifest;
+          if (!sandboxDriver) requireNativeScriptTool(manifest.nativeTool);
+          const platform = !sandboxDriver || local ? process.platform : 'linux';
           if (!manifest.platforms.some((p) => p === platform)) throw new Error('platform_not_supported');
           prepared = { mode: 'script' as const, manifest };
         }
@@ -98,12 +106,16 @@ export class SkillWorker {
           abort.signal.throwIfAborted();
           const blob = await blobBytes(this.blobs, id);
           const name = basename(blob.meta.name);
-          if (!prepared.manifest.inputs.extensions.includes(extname(name).toLowerCase())) throw new Error('input_extension_not_allowed');
-          await writeFile(join(mounts.input, `${index}-${name}`), blob.bytes, { mode: 0o644 });
+          const extension = extname(name).toLowerCase();
+          const error = !sandboxDriver && nativeInputError(prepared.mode, extension, blob.bytes.length);
+          if (error) throw new Error(error);
+          if (!prepared.manifest.inputs.extensions.includes(extension)) throw new Error('input_extension_not_allowed');
+          const inputName = `${index}-${name}`;
+          if (sandboxDriver) await writeFile(join(mounts.input, inputName), blob.bytes, { mode: 0o644 });
+          else nativeInputs.set(inputName, blob.bytes);
         }
         return prepared;
       });
-      const local = process.env.SKILL_SANDBOX_DRIVER === 'local';
       const sandbox: SandboxOptions = {
         image: sandboxImage(), runId: run.id, workdirMounts: mounts, command: [],
         env: { MSSCLAW_INPUT_DIR: local ? mounts.input : '/input', MSSCLAW_OUTPUT_DIR: local ? mounts.output : '/output', LANG: 'C.UTF-8', TZ: 'UTC' },
@@ -113,14 +125,26 @@ export class SkillWorker {
       if (prepared.mode === 'agent') {
         const model = await resolveWorkspaceModel(this.runs.prisma);
         if (!model) throw new Error('agent_model_not_configured');
-        answer = await step('execute', () => this.driver.withSession!(sandbox, (session) =>
-          runAgentSkill({
-            runId: run.id, name: prepared.name, task: run.task, session, model, signal: abort.signal,
-            onToolEvent: (type, payload) => this.runs.event(run.id, type, payload),
-          })));
+        const options = {
+          runId: run.id, name: prepared.name, task: run.task, model, signal: abort.signal,
+          onToolEvent: (type: string, payload: { name: string; label: string }) => this.runs.event(run.id, type, payload),
+        };
+        answer = await step('execute', () => sandboxDriver
+          ? sandboxDriver.withSession!(sandbox, session => runAgentSkill({ ...options, session }))
+          : runAgentSkill({ ...options, native: { instructions: prepared.instructions, inputs: nativeInputs, outputDir: mounts.output } }));
+      } else if (!sandboxDriver) {
+        startDeadline(prepared.manifest.timeoutSec);
+        await step('execute', async () => {
+          if (nativeInputs.size !== 1) throw new Error('Excel 汇总需要上传一个 .xlsx 文件。');
+          const [input] = nativeInputs.values();
+          const result = await runNativeTableTool('excel-summary', input, abort.signal);
+          abort.signal.throwIfAborted();
+          await writeFile(join(mounts.output, 'summary.xlsx'), result.workbook);
+          await writeFile(join(mounts.output, 'summary.md'), result.markdown);
+        });
       } else {
         const { manifest } = prepared;
-        const result = await step('execute', () => this.driver.run({
+        const result = await step('execute', () => sandboxDriver.run({
           ...sandbox, timeoutSec: manifest.timeoutSec, memoryMb: manifest.memoryMb,
           outputPatterns: manifest.outputs.map(({ pattern }) => outputMatcher(pattern)),
           command: [manifest.runtime, local ? join(mounts.skill, manifest.entry) : `/skill/${manifest.entry}`],
@@ -172,7 +196,9 @@ export class SkillWorker {
       commitUncertain = false;
       if (status === 'succeeded') uploads.length = 0;
     } catch (error) {
-      const message = timedOut ? 'agent_timeout' : error instanceof Error ? error.message.slice(0, 500) : 'worker_failed';
+      let message = error instanceof Error ? error.message.slice(0, 500) : 'worker_failed';
+      if (timedOut) message = isAgent ? 'agent_timeout' : 'timeout';
+      if (!sandboxDriver && message === 'agent_tool_not_available') message = '此 Skill 请求了原生 Worker 未提供的工具。请使用已部署的工具改写该步骤。';
       await this.runs.event(run.id, 'error', { message });
       await this.runs.finish(run.id, timedOut ? 'timeout' : abort.signal.aborted ? 'cancelled' : 'failed', message, undefined, this.workerId);
     } finally {

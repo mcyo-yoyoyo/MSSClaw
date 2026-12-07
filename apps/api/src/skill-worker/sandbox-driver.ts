@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 接收任务挂载、镜像、命令和取消信号。
- * [OUTPUT]: 运行单次脚本，或在同一容器执行多轮 Agent 命令。
- * [POS]: Worker 的执行边界。生产命令仅在无网络容器中运行。
+ * [OUTPUT]: 选择原生工具或容器。容器支持脚本和多轮命令。
+ * [POS]: Worker 在执行前区分预装工具与通用命令能力。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { join } from 'path';
@@ -131,8 +131,15 @@ export class LocalSandboxDriver implements SandboxDriver {
     return execute(o.command[0], o.command.slice(1), o);
   }
 }
-export function createSandboxDriver(): SandboxDriver {
-  const driver = process.env.SKILL_SANDBOX_DRIVER || 'docker';
+export type SkillDriver = SandboxDriver | { readonly native: true; cleanup?: never };
+
+export function configuredSkillDriver() {
+  return process.env.SKILL_SANDBOX_DRIVER || (process.platform === 'win32' ? 'native' : 'docker');
+}
+
+export function createSandboxDriver(): SkillDriver {
+  const driver = configuredSkillDriver();
+  if (driver === 'native') return { native: true };
   if (driver === 'local' && process.env.NODE_ENV !== 'production') return new LocalSandboxDriver();
   if (driver === 'docker') return new DockerSandboxDriver();
   throw new Error('invalid_or_unsafe_sandbox_driver');

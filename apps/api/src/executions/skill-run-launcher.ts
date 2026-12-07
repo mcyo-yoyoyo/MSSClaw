@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 目录按成员过滤 Skill。对象存储提供不可变的版本包。
- * [OUTPUT]: SkillRunLauncher 校验版本、文件和任务后入队。
+ * [OUTPUT]: 校验版本、原生工具支持范围及成员输入后入队。
  * [POS]: 独立运行接口与流式执行入口共用此服务。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -13,6 +13,8 @@ import { canAccessMenu } from '../persistence/rbac-store';
 import { readSkillPackage } from '../persistence/read-blob';
 import { SkillRunService } from '../skill-worker/skill-run.service';
 import { executionRoute } from './executor-registry';
+import { nativeInputError, requireNativeScriptTool } from '../skill-worker/package';
+import { configuredSkillDriver } from '../skill-worker/sandbox-driver';
 
 const CreateRun = z.object({
   skillId: z.string().min(1),
@@ -56,7 +58,13 @@ export class SkillRunLauncher {
       return { mode: 'prompt', fallback: route.fallback, message: route.fallback ? '脚本执行未启用，回退 prompt' : '使用 prompt 执行' };
     }
     if (route.mode === 'agent' && !task) throw new BadRequestException('agent_task_required');
-    const { id, inputs } = await readSkillPackage(this.blobs, route.mode, selected.packageBlob);
+    const { id, inputs, nativeTool } = await readSkillPackage(this.blobs, route.mode, selected.packageBlob);
+    const native = configuredSkillDriver() === 'native';
+    if (route.mode === 'script' && native) {
+      try { requireNativeScriptTool(nativeTool); }
+      catch (error) { throw new BadRequestException((error as Error).message); }
+      if (inputBlobIds.length !== 1) throw new BadRequestException('Excel 汇总需要上传一个 .xlsx 文件。');
+    }
     if (inputBlobIds.length > inputs.maxCount || new Set(inputBlobIds).size !== inputBlobIds.length) {
       throw new BadRequestException('invalid_input_count');
     }
@@ -66,7 +74,10 @@ export class SkillRunLauncher {
     for (const inputId of inputBlobIds) {
       const { stream, meta } = await this.blobs.get(inputId);
       stream.destroy();
-      if (!inputs.extensions.includes(extname(meta.name).toLowerCase())) throw new BadRequestException('input_extension_not_allowed');
+      const extension = extname(meta.name).toLowerCase();
+      const error = native && nativeInputError(route.mode, extension, meta.size);
+      if (error) throw new BadRequestException(error);
+      if (!inputs.extensions.includes(extension)) throw new BadRequestException('input_extension_not_allowed');
     }
     return this.runs.enqueue(memberId, skillId, String(selected.version), { id }, inputBlobIds, route.mode, task);
   }

@@ -50,7 +50,7 @@ mss-claw-platform/
 
 ## 5. 数据流（禁止 UI 直连 LLM）
 
-网页 Skill 使用两条执行路径。提示词对话继续调用执行流。固定脚本与 Agent 通过 `/api/v1/skill-runs` 创建持久任务，独立 Worker 从 PostgreSQL 领取任务。Agent 的 Deep Agents 工具只连接该任务的容器。成员从 API 读取运行事件和私有产物。[运行与部署说明](docs/skill-sandbox-execution.md)
+提示词 Skill 通过对话流调用模型。固定脚本与 Agent 通过 `/api/v1/skill-runs` 创建持久任务。独立 Worker 从 PostgreSQL 领取任务。Windows 原生 Worker 按工具名调用随服务部署的实现，上传包提供说明和清单。容器 Worker 可在独占容器中执行包内代码。两种部署共用成员权限、运行事件与私有产物下载接口。[运行与部署说明](docs/skill-sandbox-execution.md)
 
 工作流编排的目标数据流如下。
 

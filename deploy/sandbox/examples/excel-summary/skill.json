@@ -1,6 +1,7 @@
 {
   "entry": "scripts/main.py",
   "runtime": "python3",
+  "nativeTool": "excel-summary",
   "timeoutSec": 60,
   "memoryMb": 512,
   "inputs": {

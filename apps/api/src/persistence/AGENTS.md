@@ -26,7 +26,7 @@
 | `personal-data.ts` | 读写成员个人集市记录。 |
 | `chat-session-store.ts` | 按成员读取聊天会话，持久化和导入会话。 |
 | `skill-snapshot-access.ts` | 对比新旧可执行配置、版本下载设置及归属，校验快照写入权限。 |
-| `read-blob.ts` | 限量读取对象。入库和入队共用可执行包校验。 |
+| `read-blob.ts` | 限量读取对象。入库和入队共用包校验，入队同时取得清单声明的原生工具名。 |
 | `blob-store.service.ts` | 存取上传文件和资源包，校验删除凭证。 |
 | `platform-docs.controller.ts` | 提供平台文档和成员认证接口。 |
 | `platform-docs.service.ts` | 按文档类型读写平台数据，验证成员登录和会话。 |

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 版本包、执行驱动与隔离的 PostgreSQL 测试库。
+ * [OUTPUT]: 验证 ZIP 路径、任务租约、产物访问和容器执行。
+ * [POS]: 固定脚本与历史执行方式的回归测试。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -25,6 +31,13 @@ test('manifest rejects traversal, missing entry and runtime; ZIP rejects zip sli
   assert.equal(ManifestSchema.safeParse({ ...manifest, runtime: 'bash' }).success, false);
   assert.throws(() => validatePackage(zip({ 'skill.json': JSON.stringify(manifest) })), /entry_not_found/);
   assert.throws(() => unpackZip(zip({ '../escape': 'x' })), /unsafe_zip_entry/);
+  const windowsArchive = name => {
+    const data = zip({ [name]: 'data' });
+    data[data.indexOf(Buffer.from('504b0102', 'hex')) + 5] = 10;
+    return data;
+  };
+  assert.equal(unpackZip(windowsArchive('scripts\\main.py')).get('scripts/main.py').toString(), 'data');
+  assert.throws(() => unpackZip(windowsArchive('..\\escape')), /unsafe_zip_entry/);
   const archive = zip({ link: 'target' });
   const pos = archive.indexOf(Buffer.from('504b0102','hex'));
   archive.writeUInt32LE(0xa1ff0000, pos + 38);

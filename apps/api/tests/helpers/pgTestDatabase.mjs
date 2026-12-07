@@ -1,15 +1,21 @@
-// 测试用临时 PG schema：建 schema → 跑 prisma 迁移 → 用完删掉。
-// 连接串取 TEST_DATABASE_URL，其次 DATABASE_URL，都没有时用本机 docker（deploy/docker-compose.infra.yml）。
+/**
+ * [INPUT]: PostgreSQL 的测试连接串和本地安装的 Prisma CLI。
+ * [OUTPUT]: 创建隔离的测试 schema，执行迁移并回收。
+ * [POS]: API 集成测试在 Windows 与 Unix 共用的数据库夹具。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { PrismaClient } from '@prisma/client';
 
 const API_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const PRISMA_CLI = resolve(API_DIR, '../../node_modules/.bin/prisma');
+const require = createRequire(import.meta.url);
+const PRISMA_CLI = resolve(dirname(require.resolve('prisma/package.json')), require('prisma/package.json').bin.prisma);
 const LOCAL_DEFAULT = 'postgresql://mssclaw:mssclaw_dev@127.0.0.1:5432/mssclaw';
 
 function baseUrl() {
@@ -21,7 +27,7 @@ function baseUrl() {
 }
 
 function migrateDeploy(url, schemaPath) {
-  const result = spawnSync(PRISMA_CLI, ['migrate', 'deploy', ...(schemaPath ? ['--schema', schemaPath] : [])], {
+  const result = spawnSync(process.execPath, [PRISMA_CLI, 'migrate', 'deploy', ...(schemaPath ? ['--schema', schemaPath] : [])], {
     cwd: API_DIR,
     env: { ...process.env, DATABASE_URL: url },
     encoding: 'utf8',

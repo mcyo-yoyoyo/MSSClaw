@@ -11,7 +11,7 @@
 |------------|------|------|
 | ① 代码 | 本仓库最新版（含 `deploy/` 目录） | Git 地址或打包 zip |
 | ② 访问地址 | `https://claw.公司域名.com` 或 `http://192.168.x.x` | 同事浏览器打开的地址 |
-| ③ 服务器 | Windows 内网应用服务器 | 托管前端与 Nest API。开启网页脚本或 Agent 时另配 Linux 执行环境，可在同一物理机内。 |
+| ③ 服务器 | Windows 内网应用服务器 | 托管前端与 Nest API。可在同机启动原生 Skill Worker。 |
 | ④（可选）HTTPS 证书 | 公司域名证书 | 没有可先用内网 HTTP |
 
 你本人**不用**再告诉同事去填「API 地址」。
@@ -38,36 +38,53 @@
 
 ### Windows 内网部署网页 Skill
 
-Windows 继续托管 Nginx 或 IIS、前端静态文件和 Nest API。提示词对话由 API 直接处理。固定脚本和 Agent 由独立 Worker 通过 PostgreSQL 领取任务，无需给 Worker 配置浏览器访问地址。
+Windows 可同时托管 Nginx 或 IIS、前端、Nest API 和独立的 Node Worker。提示词对话由 API 处理。固定脚本和 Agent 由 Worker 通过 PostgreSQL 领取。成员只需在浏览器打开门户。
 
-| 主机条件 | Worker 部署位置 |
-| --- | --- |
-| Windows Server 可使用 Hyper-V，或已有内网 Linux 服务器 | 选一台 Linux 虚拟机或已有节点，在里面同时运行 Node Worker 与 Docker Engine。Docker Desktop 的支持范围限于客户端 Windows。[Microsoft Hyper-V 来宾支持](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/supported-linux-and-freebsd-virtual-machines-for-hyper-v-on-windows) · [Docker 系统要求](https://docs.docker.com/desktop/setup/install/windows-install/#system-requirements) |
-| 受支持的 Windows 10/11，允许 WSL 2 和 Docker Desktop | 切换到 Linux 容器，启用目标 WSL 发行版的 Docker 集成。在该发行版的 Linux 文件系统中安装依赖、构建并启动 Worker。 |
-| 只允许原生 Windows 进程，且没有可用的 Linux 节点 | 部署门户、API 和提示词对话，两项沙箱执行开关继续设为 `false`。当前脚本和 Agent 驱动依赖 Linux 容器。 |
+#### Windows 11 原生部署（无容器）
 
-**Windows 11 单机部署。** 可以在同一台电脑保留网站和 API，并把下面的「Linux 执行节点」步骤放进 WSL 2 执行。
+1. 在应用服务器安装 Node.js 22.19+。若服务器不能访问公网，用内网 npm 镜像及 Prisma 引擎完成依赖安装，或从相同 Windows 架构与 Node 版本的构建机交付已安装的依赖、已生成的 Prisma Client 和构建产物。
+2. 首次部署从 `deploy\api.env.example` 创建 `apps\api\.env`，已有部署保留现有文件。在该文件填入可访问的 PostgreSQL、S3 兼容存储、`LLM_KEY_SECRET` 和 `JWT_SECRET`。使用已有内网服务即可。Agent 还需要能从 Worker 访问的内网模型，并支持工具调用。
+3. 在同一文件设置以下值。API 和 Worker 分机部署时，在两台机器上保持执行配置一致，两者连接同一数据库和存储桶。
 
-1. 在 PowerShell 运行 `wsl -l -v`，确认用于运行 Worker 的发行版（例如 Ubuntu）显示 `VERSION 2`。
-2. 在 Docker Desktop 的 **Settings → General** 启用 **Use the WSL 2 based engine**，再到 **Resources → WSL Integration** 勾选该发行版并应用。进入 Ubuntu 后运行 `docker info --format '{{.OSType}}'`，应显示 `linux`。Worker 会挂载 Ubuntu 临时目录中的输入文件。[Docker WSL 集成说明](https://docs.docker.com/desktop/features/wsl/)
-3. 将同一版代码放在 Ubuntu 的主目录中，在 Ubuntu 内安装 Node 依赖并生成 Prisma Client。Windows API 和 Ubuntu Worker 各自读取本机项目的 `apps/api/.env`。
-4. 如果 PG 和 MinIO 已在独立内网服务器上，Worker 配置直接填写其内网地址。如果服务只监听 Windows 的 `127.0.0.1`，WSL 2 默认 NAT 模式需要 Windows 主机地址及可从 WSL 访问的监听接口。可在 Ubuntu 用 `ip route show default` 查看网关。Windows 11 22H2 及以上已启用镜像网络时，可从 Ubuntu 用 `127.0.0.1` 访问 Windows 服务。以 Worker 实际连接结果为准。[微软 WSL 网络说明](https://learn.microsoft.com/en-us/windows/wsl/networking)
+```dotenv
+SKILL_SANDBOX_DRIVER=native
+SKILL_SCRIPT_EXECUTION_ENABLED=true
+SKILL_AGENT_EXECUTION_ENABLED=true
+```
 
-**Windows 应用服务器。** 以下 PowerShell 命令在仓库根目录执行，使用 Node.js 22.19+。首次部署时从 `deploy\api.env.example` 生成 `apps\api\.env`，填写现有数据库、对象存储、模型加密密钥和 JWT 签名密钥。升级沿用原配置。在执行节点准备好后，将 API 的 `SKILL_SCRIPT_EXECUTION_ENABLED`、`SKILL_AGENT_EXECUTION_ENABLED` 设为 `true`，再启动或重启 API。
+在仓库根目录打开 PowerShell。自行构建的部署运行以下命令。使用已构建交付件时，从数据库迁移和启动开始。
 
 ```powershell
 npm.cmd ci
 npm.cmd run prisma:generate --workspace @mss-claw/api
-npm.cmd exec --workspace @mss-claw/api -- prisma migrate deploy
 npm.cmd run build:api
 npm.cmd run build:web:prod
+npm.cmd exec --workspace @mss-claw/api -- prisma migrate deploy
 $env:NODE_ENV = 'production'
 npm.cmd run start:api:prod
 ```
 
 将 `apps\web\dist` 作为网站根目录，将 `/api/` 反代到 Nest。Windows 上已有站点可沿用当前域名及证书。[Windows Nginx 配置](nginx.windows.conf.example)
 
-**Linux 执行节点。** 使用同一版本的仓库代码，在 Linux 环境安装依赖并生成适配该平台的 Prisma Client。配置该节点的 `apps/api/.env` 指向同一数据库和 S3 桶，填写与 API 相同的 `LLM_KEY_SECRET`。Worker 必须能访问工作区选定的模型网关。如果 PG 或 MinIO 部署在另一台机器，使用可从 Worker 访问的内网地址。项目 Compose 默认仅绑定回环地址；跨机部署时选择服务端内网接口，并允许 API、Worker 来源访问。
+在第二个 PowerShell 窗口的仓库根目录启动 Worker。正式运行时，将 API 与 Worker 分别交给现有的进程管理器。
+
+```powershell
+$env:NODE_ENV = 'production'
+npm.cmd run start:skill-worker
+```
+
+**验收。** 在 Windows 浏览器打开 Skill Hub，用评论分析示例上传 CSV，按站点汇总并下载 Excel。可再用固定脚本示例上传一个 XLSX，核对结果中的行列数。若一直排队，检查 Worker 进程及其数据库地址。若 Agent 调用失败，在执行节点运行 `node --env-file=apps/api/.env apps/api/scripts/probe-llm-tool-calls.mjs --workspace` 核对模型工具调用。[示例和预期结果](../docs/skill-sandbox-execution.md#试用评论分析)
+
+#### 可选的 Linux 容器部署
+
+需要执行上传包内脚本时，在允许容器的节点使用 `SKILL_SANDBOX_DRIVER=docker`。已有 Linux 服务器可直接运行 Node Worker 和 Docker Engine。Windows Server 可使用 Linux 虚拟机。允许 WSL 2 和 Docker Desktop 的 Windows 11 也可按以下步骤准备 Linux 执行节点。[Microsoft Hyper-V 来宾支持](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/supported-linux-and-freebsd-virtual-machines-for-hyper-v-on-windows) · [Docker 系统要求](https://docs.docker.com/desktop/setup/install/windows-install/#system-requirements)
+
+1. 在 PowerShell 运行 `wsl -l -v`，确认用于运行 Worker 的发行版（例如 Ubuntu）显示 `VERSION 2`。
+2. 在 Docker Desktop 的 **Settings → General** 启用 **Use the WSL 2 based engine**，再到 **Resources → WSL Integration** 勾选该发行版并应用。进入 Ubuntu 后运行 `docker info --format '{{.OSType}}'`，应显示 `linux`。[Docker WSL 集成说明](https://docs.docker.com/desktop/features/wsl/)
+3. 将同一版代码放在 Ubuntu 的主目录。在 Ubuntu 内安装依赖、生成 Prisma Client 并构建。Windows API 和 Ubuntu Worker 各自读取本机项目的 `apps/api/.env`。
+4. 在 Worker 配置可访问的内网 PostgreSQL、S3 和模型网关，使用与 API 相同的 `LLM_KEY_SECRET`。在 WSL 2 默认 NAT 下，可用 `ip route show default` 查看 Windows 主机网关，数据库和对象存储应监听 Worker 可访问的接口。使用镜像网络的 Windows 11 22H2 及以上版本可以通过 `127.0.0.1` 访问 Windows 服务。[微软 WSL 网络说明](https://learn.microsoft.com/en-us/windows/wsl/networking)
+
+在选定的 Linux 节点执行以下命令。
 
 ```sh
 npm ci
@@ -78,9 +95,7 @@ docker image inspect mssclaw-python:1 --format '{{.Os}}/{{.Architecture}}'
 NODE_ENV=production npm run start:skill-worker
 ```
 
-在后两条 Docker 检查中确认引擎和镜像均为 Linux 且架构匹配。镜像构建与离线导入见[执行说明](../docs/skill-sandbox-execution.md)。内网无公网时，使用内部 npm 镜像或在相同操作系统、架构和 Node 版本的构建环境准备依赖。沙箱包与输入通过执行节点本地目录挂载，Node Worker 和 Docker 使用同一份文件系统路径。当前部署使用一个执行节点，租约过期后由该节点回收容器和工作目录。
-
-**验收。** 在 Windows 浏览器打开 Skill Hub，用[评论分析示例](../docs/skill-sandbox-execution.md#试用评论分析)上传 CSV、执行并下载 Excel。若任务停在排队中，先检查执行节点的 Worker 进程及其数据库地址。若模型调用失败，在执行节点运行文档中的 `--workspace` 网关探针。
+确认引擎和镜像均为 Linux 且架构匹配。Node Worker 和 Docker 必须能访问相同的任务目录。镜像构建与离线导入见 [Skill 运行说明](../docs/skill-sandbox-execution.md)。
 
 ---
 
@@ -143,6 +158,8 @@ node scripts/start-api.mjs production
 ```
 
 ### 数据库（PostgreSQL）
+
+使用已有内网 PostgreSQL 时直接配置 `DATABASE_URL`。以下为允许容器的环境提供部署示例。
 
 ```bash
 # 在数据库服务器上，先用环境变量或同目录 .env 覆盖默认口令（PG_USER / PG_PASSWORD / PG_DB）
@@ -211,7 +228,7 @@ docker compose -f deploy/docker-compose.infra.yml up -d postgres
 
 ### 文件存储（MinIO）
 
-附件与 Skill / Agent 能力包存于 S3 兼容对象存储，API 启动时校验连通性和桶，连不上直接退出。
+附件与 Skill / Agent 能力包存于 S3 兼容对象存储，API 启动时校验连接与桶。无容器部署使用现有内网存储的 `S3_ENDPOINT`、桶名和凭证。以下命令适用于允许容器且需要部署 MinIO 的环境。
 
 ```bash
 # 在存储服务器上，先用环境变量或同目录 .env 覆盖默认口令（MINIO_ROOT_USER / MINIO_ROOT_PASSWORD / MINIO_BUCKET），

@@ -42,7 +42,7 @@
     "import:marketplace": "ts-node --project tsconfig.json scripts/import-marketplace-catalog.ts",
     "probe:llm-tools": "node scripts/probe-llm-tool-calls.mjs",
     "start:skill-worker": "node dist/skill-worker/skill-worker.main.js",
-    "test:skill-sandbox": "npm run build --silent && node --test tests/skillSandbox.test.mjs tests/agentSkillAdmission.test.mjs tests/agentSkillRuntime.test.mjs tests/llmToolProbe.test.mjs"
+    "test:skill-sandbox": "npm run build --silent && node --test tests/skillSandbox.test.mjs tests/agentSkillAdmission.test.mjs tests/agentSkillRuntime.test.mjs tests/llmToolProbe.test.mjs tests/nativeAgentRuntime.test.mjs tests/nativeSpreadsheet.test.mjs tests/nativeSkillWorker.test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1153.0",

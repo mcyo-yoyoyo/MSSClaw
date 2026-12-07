@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 读取版本固定的 ZIP、清单和 SKILL.md。
- * [OUTPUT]: 校验入口、输入类型及归档路径，将文件写入任务目录。
+ * [OUTPUT]: 校验入口、原生工具声明、输入类型及归档路径。
  * [POS]: 发布、入队和 Worker 共用同一包契约。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -17,6 +17,7 @@ const relativePath = z.string().max(240).refine(safePath, 'invalid_relative_path
 export const ManifestSchema = z.object({
   entry: relativePath,
   runtime: z.enum(['python3', 'node']),
+  nativeTool: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).optional(),
   image: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$/).optional(),
   timeoutSec: z.number().int().min(1).max(1800).default(120),
   memoryMb: z.number().int().min(64).max(4096).default(512),
@@ -26,6 +27,22 @@ export const ManifestSchema = z.object({
 });
 export type SkillManifest = z.infer<typeof ManifestSchema>;
 export const MAX_PACKAGE_BYTES = 100 * 1024 * 1024;
+export const NATIVE_TABLE_MAX_BYTES = 4 * 1024 * 1024;
+export const NATIVE_TEXT_MAX_BYTES = 48000;
+export const NATIVE_TEXT_EXTENSIONS = new Set(['.txt', '.md', '.csv', '.json']);
+
+export function nativeInputError(mode: 'agent' | 'script', extension: string, size: number) {
+  if (mode === 'script' && extension !== '.xlsx') return 'Excel 汇总需要上传一个 .xlsx 文件。';
+  if (mode === 'agent' && !NATIVE_TEXT_EXTENSIONS.has(extension)) return '当前原生 Agent 支持 TXT、Markdown、CSV 和 JSON 附件。';
+  if (extension === '.csv' || extension === '.xlsx') {
+    if (size > NATIVE_TABLE_MAX_BYTES) return '原生表格工具支持最多 4 MiB 的文件。';
+  } else if (size > NATIVE_TEXT_MAX_BYTES) return '原生文本工具支持最多 48,000 字节的附件。';
+}
+
+export function requireNativeScriptTool(tool: string | undefined) {
+  if (tool !== 'excel-summary') throw new Error('此版本未适配原生执行。请发布在 skill.json 中声明受支持 nativeTool 的版本。');
+  return tool;
+}
 
 /** 先验证整个目录，再写文件；不支持链接、加密和 ZIP64。 */
 export function unpackZip(data: Buffer): Map<string, Buffer> {
@@ -43,7 +60,10 @@ export function unpackZip(data: Buffer): Map<string, Buffer> {
     const compressed = data.readUInt32LE(offset + 20), size = data.readUInt32LE(offset + 24);
     const nameLength = data.readUInt16LE(offset + 28), extra = data.readUInt16LE(offset + 30), comment = data.readUInt16LE(offset + 32);
     const mode = data.readUInt32LE(offset + 38) >>> 16, local = data.readUInt32LE(offset + 42);
-    const name = data.subarray(offset + 46, offset + 46 + nameLength).toString('utf8');
+    const creator = data[offset + 5];
+    const rawName = data.subarray(offset + 46, offset + 46 + nameLength).toString('utf8');
+    // 部分 Windows 打包工具使用反斜线。先统一分隔符，再校验每个路径段。
+    const name = creator === 0 || creator === 10 ? rawName.replaceAll('\\', '/') : rawName;
     offset += 46 + nameLength + extra + comment;
     if (!safePath(name.replace(/\/$/, '')) || ![0, 0x8000, 0x4000].includes(mode & 0xf000) || (flags & 1)) throw new Error('unsafe_zip_entry');
     if (name.endsWith('/')) continue;

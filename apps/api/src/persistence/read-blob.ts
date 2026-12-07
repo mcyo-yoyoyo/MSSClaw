@@ -1,6 +1,6 @@
 /**
  * [INPUT]: BlobStoreService 提供对象元数据和内容流。
- * [OUTPUT]: blobBytes 限量读取文件。readSkillPackage 校验可执行包。
+ * [OUTPUT]: 限量读取文件。返回已校验的输入约束和原生工具名。
  * [POS]: Skill 入库、入队和 Worker 读取同一份包格式。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -32,8 +32,9 @@ export async function readSkillPackage(blobs: BlobStoreService, mode: 'script' |
   try {
     // 运行输入和产物不得登记为共享的可执行包。
     if (meta.privateOwner) throw new Error('private_blob');
-    const { manifest } = mode === 'agent' ? validateAgentPackage(bytes) : validatePackage(bytes);
-    return { id, inputs: manifest.inputs };
+    if (mode === 'agent') return { id, inputs: validateAgentPackage(bytes).manifest.inputs };
+    const { manifest } = validatePackage(bytes);
+    return { id, inputs: manifest.inputs, nativeTool: manifest.nativeTool };
   } catch {
     throw new BadRequestException(`invalid_${mode}_package`);
   }
