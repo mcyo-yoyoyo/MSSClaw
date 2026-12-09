@@ -164,7 +164,8 @@ export function SkillBatchTransfer() {
     <CenterModal
       open={open}
       title="批量导入 Skill"
-      size="xl"
+      size={previewRows.length > 0 ? 'xl' : 'lg'}
+      fitContent
       onClose={() => { if (!busy) setOpen(false); }}
       actions={
         <div className="flex w-full items-center justify-between gap-3">
@@ -192,7 +193,7 @@ export function SkillBatchTransfer() {
         </div>
       }
     >
-      <div className="space-y-4 p-5">
+      <div className={cn('space-y-4', previewRows.length > 0 && 'p-5')}>
         {/* 居中极细虚线文件投放区 */}
         {!selectedFile ? (
           <div
@@ -213,7 +214,7 @@ export function SkillBatchTransfer() {
               }
             }}
             className={cn(
-              'mx-auto flex max-w-2xl cursor-pointer flex-col items-center justify-center rounded-2xl border-[1.25px] border-dashed px-6 py-10 text-center transition',
+              'flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-[1.25px] border-dashed px-6 py-8 text-center transition',
               dragging
                 ? 'border-zinc-900 bg-zinc-50'
                 : 'border-zinc-300/90 bg-white hover:border-zinc-400 hover:bg-zinc-50/50',
