@@ -6,11 +6,11 @@
 | --- | --- |
 | `persistence.module.ts` | 注册持久层控制器和服务。 |
 | `persistence.controller.ts` | 提供集市快照、互动、会话、收件箱、门户内容和文件接口。 |
-| `persistence.service.ts` | 协调目录写入、集市读取和互动记录的数据库事务。 |
+| `persistence.service.ts` | 协调目录写入、集市读取和互动记录的数据库事务。浏览按「访客 + 内容」单独限流，不占其他行为的访客总量上限。 |
 | `catalog.controller.ts` | 按成员归属读取目录。成员提报本人草稿，配置菜单控制发布和导出。 |
 | `asset-catalog.ts` | 映射目录资产和归属标签。校验 Skill 总下载链接和版本下载设置。 |
 | `skill-export-statistics.ts` | 为全量 Skill 清单汇总互动统计。旧统计接口仅汇总成员可见的 Skill。 |
-| `skill-sheet-update.ts` | 在导入事务中锁定已有 Skill，按表格差异更新字段。 |
+| `skill-sheet-update.ts` | 在导入事务中锁定已有 Skill，按表格差异更新字段。版本号变更时自动归档旧版本，保留原有技能包。 |
 | `marketplace-center-sync.ts` | 将集市中的 Skill、Agent 和工具映射为配置中心记录。 |
 | `json-table.ts` | 在 JSON 记录与 Prisma 行之间转换，按表定义读取和替换行。 |
 | `home.controller.ts` | 提供首页展示接口。 |

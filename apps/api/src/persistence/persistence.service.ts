@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 读取目录、工作区、互动数据和版本包。
  * [OUTPUT]: 提供目录读写与运营记录，按表格创建草稿并保存精选选择。
+ *           互动限流分两桶：浏览按「访客 + 内容」每分钟限流，其他行为按访客总量限流。
  * [POS]: 目录控制器经此服务在数据库事务中执行单条变更。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -45,7 +46,7 @@ import {
   MARKET_SKILL_BUSINESS_SCENARIO,
   SEED_MARKET_ENGAGEMENT_STATIC_CONTENT_IDS,
 } from '../data/market-doc-seeds';
-import { patchSkillSheetMetadata } from './skill-sheet-update';
+import { patchSkillSheetMetadata, skillVersionKey } from './skill-sheet-update';
 import { portalAnalyticsDateKey } from './portal-analytics-time';
 
 export type { MarketplacePayload };
@@ -181,6 +182,14 @@ const UUID_V4_RE =
 const MARKET_ENGAGEMENT_RATE_WINDOW_MS = 60_000;
 const MARKET_ENGAGEMENT_VISITOR_RATE_LIMIT = 60;
 const MARKET_ENGAGEMENT_DAILY_VISITOR_LIMIT = 500;
+/** 浏览单独限流：同一访客对同一内容每分钟最多记几次，只挡刷新刷量 */
+const MARKET_ENGAGEMENT_VIEW_RATE_LIMIT = 10;
+/** 浏览类动作；request: 前缀是事务内尚未改写的同一条事件 */
+const MARKET_ENGAGEMENT_VIEW_ACTIONS = ['view', 'detail', 'detail_direct'];
+const MARKET_ENGAGEMENT_VIEW_EVENT_ACTIONS = [
+  ...MARKET_ENGAGEMENT_VIEW_ACTIONS,
+  ...MARKET_ENGAGEMENT_VIEW_ACTIONS.map((action) => `request:${action}`),
+];
 const MARKET_ENGAGEMENT_STATIC_CONTENT_IDS = new Set<string>(
   SEED_MARKET_ENGAGEMENT_STATIC_CONTENT_IDS,
 );
@@ -566,12 +575,17 @@ export class PersistenceService {
     const metadata = Object.fromEntries(
       ['sourceLabel', 'sourceType', 'author', 'ownerDeptIds', 'ownerRegionId', 'ownerRegionIds',
         'businessScenarioId', 'nameEn', 'command', 'visibility', 'callable', 'featuredInMssMarket',
-        'tags', 'searchKeywords', 'usageNotes'].filter(key => key in record).map(key => [key, record[key]]),
+        'tags', 'searchKeywords', 'usageNotes'].filter(key => key in record && record[key] !== undefined).map(key => [key, record[key]]),
     );
+    const rawVersion = typeof record.version === 'string' ? record.version.trim() : '';
+    if (record.version !== undefined && !skillVersionKey(rawVersion)) {
+      throw new BadRequestException('invalid_skill_version');
+    }
+    const draftId = `skill-import-${randomUUID()}`;
     const draft = {
-      desc: '', category: 'office', command: '', version: '1.0.0', author: '', connector: '',
+      desc: '', category: 'office', command: '', version: rawVersion || '1.0.0', author: '', connector: '',
       callable: false, featuredInMssMarket: false, invokes: 0, icon: 'fa-cube', tags: [], visibility: 'org', ...metadata,
-      id: `skill-import-${randomUUID()}`,
+      id: draftId,
       name, nameZh: name, published: false, publisherUserId: userId, publisher: actor.name,
       updatedBy: actor.name, createdAt: stamp, updatedAt: stamp,
     };
@@ -585,7 +599,7 @@ export class PersistenceService {
         throw new ConflictException('该 Skill 名称已存在');
       }
       const item = await createAsset(tx, 'skill', draft);
-      await appendOperationLogs(tx, actor, 'skill', [{ action: 'create', id: draft.id, name }]);
+      await appendOperationLogs(tx, actor, 'skill', [{ action: 'create', id: draftId, name }]);
       return item;
     });
   }
@@ -789,15 +803,26 @@ export class PersistenceService {
       const requestEventRowId = randomUUID();
       const requestAction = `request:${action}`;
       const rateWindowStart = new Date(occurredAt.getTime() - MARKET_ENGAGEMENT_RATE_WINDOW_MS);
-      // 写入已按进程排队；分钟/每日上限先计数再插入，多实例并发时最多多记几条。
+      // 写入已按进程排队；上限先计数再插入，多实例并发时最多多记几条。
       // eventId 唯一键保证重试幂等（skipDuplicates = ON CONFLICT DO NOTHING）；旧事实没有 eventId，列保持 nullable。
       // 收藏不受统计限流：限流会让这次收藏连同收藏表一起丢掉；计数只随真实状态变化，刷不上去。
-      const overLimit = !input.favorite && visitorHash !== null && (
-        await tx.marketEngagementEvent.count({
-          where: { visitorHash, occurredAt: { gte: rateWindowStart } },
+      // 浏览与其他行为分桶：浏览只按「访客 + 内容」每分钟限流，不受访客总量上限影响，
+      // 否则访客点了别的东西，浏览就会被静默丢弃（曾让案例洞察浏览数偏低）。
+      const isViewAction = MARKET_ENGAGEMENT_VIEW_ACTIONS.includes(action);
+      const overLimit = !input.favorite && visitorHash !== null && (isViewAction
+        ? await tx.marketEngagementEvent.count({
+          where: {
+            visitorHash,
+            contentId,
+            action: { in: MARKET_ENGAGEMENT_VIEW_EVENT_ACTIONS },
+            occurredAt: { gte: rateWindowStart },
+          },
+        }) >= MARKET_ENGAGEMENT_VIEW_RATE_LIMIT
+        : await tx.marketEngagementEvent.count({
+          where: { visitorHash, action: { notIn: MARKET_ENGAGEMENT_VIEW_EVENT_ACTIONS }, occurredAt: { gte: rateWindowStart } },
         }) >= MARKET_ENGAGEMENT_VISITOR_RATE_LIMIT ||
         await tx.marketEngagementEvent.count({
-          where: { dateKey, visitorHash },
+          where: { dateKey, visitorHash, action: { notIn: MARKET_ENGAGEMENT_VIEW_EVENT_ACTIONS } },
         }) >= MARKET_ENGAGEMENT_DAILY_VISITOR_LIMIT
       );
       const accepted = overLimit ? 0 : (await tx.marketEngagementEvent.createMany({

@@ -15,7 +15,7 @@
 | `PortalAiNewsPanel.tsx` | 同步 AI 新闻，维护门户快讯。 |
 | `PortalAiUsagePanel.tsx` | 展示模型调用和 Token 消耗。 |
 | `PortalBuildStatsCopyPanel.tsx` | 编辑建设概况文案。 |
-| `PortalCaseInsightsPanel.tsx` | 编辑案例洞察文章内容、上架状态与顺序。 |
+| `PortalCaseInsightsPanel.tsx` | 编辑案例洞察文章内容、上架状态与顺序；文章列表展示累计浏览数。 |
 | `PortalExternalTaxonomyPanel.tsx` | 配置外部工具分类和场景关联。 |
 | `PortalHomeFeaturedPanel.tsx` | 配置首页推荐内容。 |
 | `PortalHowToOpsPanel.tsx` | 维护工具操作教程。 |

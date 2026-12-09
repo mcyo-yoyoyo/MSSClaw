@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 @/api/caseInsightsApi 的文章读写接口；依赖 ./CaseReadAnalytics 的浏览报表
+ * [OUTPUT]: 导出 PortalCaseInsightsPanel 组件
+ * [POS]: 运营后台案例洞察面板，负责导入、编辑、上下架与回收站。
+ *        文章列表展示累计浏览数，不随概览日期区间变化；区间数据只在概览与单篇抽屉里看。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { strFromU8, unzipSync } from 'fflate';
 import {
@@ -118,7 +125,7 @@ export function PortalCaseInsightsPanel() {
     return source.filter((item) => {
       if (domainFilter && !item.domainIds.includes(domainFilter)) return false;
       return !text || [item.title, item.company, item.summary, ...item.tags].some((value) => value.toLocaleLowerCase().includes(text));
-    }).sort((left, right) => (readSort === 'pv' ? (readRows.get(right.id)?.pv || 0) - (readRows.get(left.id)?.pv || 0) : 0) || (left.sortOrder ?? 0) - (right.sortOrder ?? 0) || (right.updatedAt ?? '').localeCompare(left.updatedAt ?? ''));
+    }).sort((left, right) => (readSort === 'pv' ? (readRows.get(right.id)?.lifetime.pv || 0) - (readRows.get(left.id)?.lifetime.pv || 0) : 0) || (left.sortOrder ?? 0) - (right.sortOrder ?? 0) || (right.updatedAt ?? '').localeCompare(left.updatedAt ?? ''));
   }, [domainFilter, items, query, statusTab, trashItems, readRows, readSort]);
 
   const openQueue = (staged: StagedCase[]) => {
@@ -423,7 +430,7 @@ export function PortalCaseInsightsPanel() {
           </div>
           <div className="flex flex-wrap gap-2">
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索案例" aria-label="搜索案例" className="h-9 w-48 rounded border border-zinc-200 px-3 text-xs outline-none focus:border-blue-500" />
-            <select aria-label="文章排序" value={readSort} onChange={event => setReadSort(event.target.value)} className="h-9 rounded border border-zinc-200 bg-white px-2 text-xs"><option value="default">默认顺序</option><option value="pv">浏览次数从高到低</option></select>
+            <select aria-label="文章排序" value={readSort} onChange={event => setReadSort(event.target.value)} className="h-9 rounded border border-zinc-200 bg-white px-2 text-xs"><option value="default">默认顺序</option><option value="pv">累计浏览次数从高到低</option></select>
             <select value={domainFilter} onChange={(event) => setDomainFilter(event.target.value)} aria-label="按领域筛选" className="h-9 rounded border border-zinc-200 bg-white px-2 text-xs">
               <option value="">全部领域</option>
               {HQ_DEPTS.map((dept) => <option key={dept.id} value={dept.id}>{dept.label}</option>)}
@@ -451,7 +458,7 @@ export function PortalCaseInsightsPanel() {
                 {item.summary ? <p className="mt-1 line-clamp-1 max-w-4xl text-xs text-zinc-500">{item.summary}</p> : null}
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
-                <div className="flex gap-4 px-3 text-center text-xs"><div className="text-zinc-500">浏览次数<strong className="mt-1 block text-sm text-zinc-900">{readAnalytics.report ? (readRows.get(item.id)?.pv || 0).toLocaleString('zh-CN') : '—'}</strong></div><div className="text-zinc-500">浏览人数<strong className="mt-1 block text-sm text-zinc-900">{readAnalytics.report ? (readRows.get(item.id)?.uv || 0).toLocaleString('zh-CN') : '—'}</strong></div></div>
+                <div className="flex gap-4 px-3 text-center text-xs"><div className="text-zinc-500">累计浏览次数<strong className="mt-1 block text-sm text-zinc-900">{readAnalytics.report ? (readRows.get(item.id)?.lifetime.pv || 0).toLocaleString('zh-CN') : '—'}</strong></div><div className="text-zinc-500">累计浏览人数<strong className="mt-1 block text-sm text-zinc-900">{readAnalytics.report ? (readRows.get(item.id)?.lifetime.uv || 0).toLocaleString('zh-CN') : '—'}</strong></div></div>
                 <button type="button" onClick={() => setReadArticle(item)} className="apple-btn-secondary px-2.5 py-1.5 text-xs">数据</button>
                 {item.deletedAt ? <button type="button" disabled={busy} onClick={() => void restoreFromTrash(item)} className="apple-btn-secondary px-2.5 py-1.5 text-xs">恢复</button> : <>
                   <button type="button" disabled={busy} onClick={() => stageExisting(item)} className="apple-btn-secondary px-2.5 py-1.5 text-xs">预览与编辑</button>

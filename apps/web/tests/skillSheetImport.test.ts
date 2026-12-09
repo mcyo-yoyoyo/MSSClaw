@@ -103,3 +103,42 @@ test('非法文件、缺失名称列和空模板拒绝导入', async () => {
   await assert.rejects(api.parseSkillSheet(sheet([['乱填']])), /Skill名称/);
   await assert.rejects(api.parseSkillSheet(sheet([['Skill名称']])), /没有待导入/);
 });
+
+test('生成的标准 Excel 模板原样回导可直接新增草稿', async () => {
+  const templateBytes = api.buildSkillSheetTemplateBytes();
+  const rows = await api.parseSkillSheet(templateBytes);
+  assert.equal(rows.length, 1);
+  const plan = api.planSkillSheetRow(rows[0]!, []);
+  assert.equal(plan.action, 'create');
+  assert.equal(plan.skill?.version, '1.0.0');
+  assert.equal(plan.skill?.sourceType, 'internal');
+  assert.equal(plan.skill?.businessScenarioId, 'S7');
+  assert.deepEqual(plan.skill?.ownerDeptIds, ['gtm']);
+});
+
+test('版本号变更写入新版本，同版本不触发更新，历史版本号报错', async () => {
+  const [sameRow] = await api.parseSkillSheet(sheet([
+    ['Skill名称', '版本号'],
+    ['多源数据分析', 'v3'],
+  ]));
+  const samePlan = api.planSkillSheetRow(sameRow!, [old]);
+  assert.equal(samePlan.action, 'unchanged');
+  assert.equal(samePlan.versionChanged, false);
+
+  const [upgradeRow] = await api.parseSkillSheet(sheet([
+    ['Skill名称', '版本号', '运营标签'],
+    ['多源数据分析', '4.0.0', '运营、新版'],
+  ]));
+  const upgradePlan = api.planSkillSheetRow(upgradeRow!, [old]);
+  assert.equal(upgradePlan.action, 'update');
+  assert.equal(upgradePlan.versionChanged, true);
+  assert.deepEqual(upgradePlan.patch, { version: '4.0.0', tags: ['运营', '新版'] });
+
+  const [dupRow] = await api.parseSkillSheet(sheet([
+    ['Skill名称', '版本号'],
+    ['多源数据分析', 'v2'],
+  ]));
+  const dupPlan = api.planSkillSheetRow(dupRow!, [old]);
+  assert.equal(dupPlan.action, 'invalid');
+  assert.match(dupPlan.error ?? '', /历史版本/);
+});

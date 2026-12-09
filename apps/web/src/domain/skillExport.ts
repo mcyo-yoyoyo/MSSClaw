@@ -269,7 +269,8 @@ function buildSkillsOpsWorkbook(
       更新时间: skill.updatedAt,
       最近更新日期: skill.updatedAt,
       历史版本更新记录: versions.length ? versions.join('\n') : skill.version && formatVersion(skill.version),
-      具备执行正文: skill.instructions?.trim() ? '是' : '否',
+      具备执行正文: (skill.executionMode === 'script' || skill.executionMode === 'agent'
+        ? Boolean(skill.packageBlob?.id) : Boolean(skill.instructions?.trim())) ? '是' : '否',
       案例条数: skill.cases?.length ?? 0,
       演示调用次数: skill.invokes,
       页面访问量: metrics?.views,

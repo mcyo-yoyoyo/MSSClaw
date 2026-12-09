@@ -12,7 +12,7 @@
 
 `skillVersionDownloads.ts` 为详情和运营提供相同的版本行。每行独立选择下载链接、归档包和按钮可见性。
 
-`skillRuntime.ts` 判定当前 Skill 可调用。`skillVersionArchive.ts` 为各版本保留原包与运行方式。`skillRun.ts` 校验执行状态、答复和事件。
+`skillRuntime.ts` 判定当前 Skill 可调用。`skillVersionArchive.ts` 为各版本保留原包与运行方式。`skillRun.ts` 校验执行状态、答复和事件。`skillSheetImport.ts` 解析 Excel 明细并生成标准导入模板。
 
 ## Agent 材料
 

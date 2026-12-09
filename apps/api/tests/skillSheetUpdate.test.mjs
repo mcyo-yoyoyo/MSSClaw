@@ -74,3 +74,30 @@ test('单条维护与表格同时从无时间戳的旧记录保存，只有一�
   assert.equal(stored.packageBlob.id, edited ? '单条新包' : '原始包');
   assert.equal(stored.usageNotes, edited ? '原须知' : '表格新须知');
 });
+
+test('版本号变更时更新字段并自动归档旧版本，保留原有技能包且拒绝历史重号', async () => {
+  const original = await fixture('version-upgrade');
+  // 历史版本中已有 1，禁止复用
+  await assert.rejects(
+    patch(original.id, null, { version: '1' }),
+    /duplicate_skill_version/,
+  );
+  // 升级版本号 2 -> 3.0.0：同步更新基础字段并归档旧版 2，原有技能包和正文保持不变
+  const upgraded = await patch(original.id, null, {
+    version: '3.0.0',
+    author: '新版作者',
+  });
+  assert.equal(upgraded.version, '3.0.0');
+  assert.equal(upgraded.author, '新版作者');
+  assert.equal(upgraded.instructions, '原始正文');
+  assert.deepEqual(upgraded.packageBlob, { id: '原始包' });
+  assert.equal(upgraded.published, true);
+  assert.deepEqual(
+    upgraded.versions.map(v => [v.version, v.status, v.packageBlob?.id]),
+    [
+      ['3.0.0', 'active', '原始包'],
+      ['2', 'retired', '原始包'],
+      ['1', 'retired', '历史包'],
+    ],
+  );
+});

@@ -81,12 +81,26 @@ export async function fetchSkillCatalogApi(): Promise<PrototypeSkillSeed[]> {
   return payload.skills;
 }
 
+async function readErrorMessage(res: Response): Promise<string> {
+  try {
+    const payload = (await res.json()) as { message?: string | string[] };
+    if (Array.isArray(payload?.message)) return payload.message.join('；');
+    if (typeof payload?.message === 'string') return payload.message;
+  } catch {
+    // 忽略非 JSON 错误体
+  }
+  return '';
+}
+
 export async function createSkillFromSheetApi(skill: PrototypeSkillSeed): Promise<PrototypeSkillSeed> {
   const res = await fetch(apiUrl('/api/v1/catalog/skills/import'), {
     method: 'POST', headers: jsonHeaders(), body: JSON.stringify(skill),
   });
   if (res.status === 409) throw new Error('该 Skill 名称已存在');
-  if (!res.ok) throw new Error(`Skill 明细新增失败（HTTP ${res.status}）`);
+  if (!res.ok) {
+    const detail = await readErrorMessage(res);
+    throw new Error(detail ? `Skill 新增失败：${detail}` : `Skill 明细新增失败（HTTP ${res.status}）`);
+  }
   return res.json();
 }
 
@@ -180,7 +194,11 @@ export async function saveSkillSheetUpdate(
     body: JSON.stringify({ patch, expectedUpdatedAt: expectedUpdatedAt ?? null }),
   });
   if (res.status === 409) throw new CatalogConflictError();
-  if (!res.ok) throw new Error(`Skill 明细更新失败（HTTP ${res.status}）`);
+  if (!res.ok) {
+    const detail = await readErrorMessage(res);
+    if (detail === 'duplicate_skill_version') throw new Error('该版本号已存在于历史版本中，请更换新版本号');
+    throw new Error(detail ? `Skill 更新失败：${detail}` : `Skill 明细更新失败（HTTP ${res.status}）`);
+  }
   return res.json();
 }
 

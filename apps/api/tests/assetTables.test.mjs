@@ -269,13 +269,14 @@ test('Excel 新建在全目录按展示名称查重，并发同名只新增一�
   }));
   await assert.rejects(importRow({ name: '多源数据分析' }), /该 Skill 名称已存在/);
   const attempts = await Promise.allSettled([
-    importRow({ name: 'Résumé', published: true, packageBlob: { id: 'forged' } }),
-    importRow({ name: ' Re\u0301sume\u0301 ' }),
+    importRow({ name: 'Résumé', version: '1.2.0', published: true, packageBlob: { id: 'forged' } }),
+    importRow({ name: ' Re\u0301sume\u0301 ', version: '1.2.0' }),
   ]);
   assert.equal(attempts.filter(value => value.status === 'fulfilled').length, 1);
   assert.match(attempts.find(value => value.status === 'rejected').reason.message, /该 Skill 名称已存在/);
   const saved = attempts.find(value => value.status === 'fulfilled').value;
   assert.equal(saved.name, 'Résumé');
+  assert.equal(saved.version, '1.2.0');
   assert.equal(saved.published, false);
   assert.equal(saved.packageBlob, undefined);
   assert.equal(saved.publisherUserId, 'member-a');

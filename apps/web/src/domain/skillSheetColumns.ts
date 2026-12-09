@@ -14,7 +14,7 @@ import { getSkillVisibilityLabel } from '@/domain/skillVisibility';
 const SOURCE_LABELS = { internal: '内部平台', external: '外部平台' } as const;
 
 export const SKILL_SHEET_COLUMNS = [
-  'SkillID', 'Skill名称', '来源', '创建者', '所属部门预留', '匹配流程预留',
+  'SkillID', 'Skill名称', '版本号', '来源', '创建者', '所属部门预留', '匹配流程预留',
   '领域信息', '区域信息', '业务场景', '英文名称', '调用指令', '可见范围',
   '是否可调用', '是否精选推荐', '运营标签', '搜索关键词', '创建时间',
   '更新者', '更新时间', '最近更新日期', '历史版本更新记录', '具备执行正文',
@@ -30,6 +30,7 @@ export function skillSheetMetadata(skill: PrototypeSkillSeed) {
   const source = skill.sourceType && SOURCE_LABELS[skill.sourceType];
   return {
     Skill名称: skillDisplayName(skill),
+    版本号: skill.version?.trim() || '1.0.0',
     来源: skill.sourceLabel || source || '',
     创建者: assetCreatorName(skill),
     领域信息: (skill.ownerDeptIds ?? []).map(getDeptLabel).join('、'),

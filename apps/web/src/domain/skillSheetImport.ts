@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 读取 Excel 明细、Skill 目录与组织字典。
- * [OUTPUT]: 解析行并生成新增、更新、未变或错误的预览。
- * [POS]: 后台导入只写明细里的业务字段，复用导出投影比对。
+ * [OUTPUT]: 解析行并按名称去重，生成新增、更新、未变或错误的预览，并导出标准 Excel 模板。
+ * [POS]: 后台批量导入只写明细里的业务字段（含版本号），复用导出投影比对。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import * as XLSX from 'xlsx';
@@ -11,6 +11,7 @@ import type { PrototypeSkillSeed } from '@/domain/prototype/types';
 import { inspectPackageZip, PACKAGE_ZIP_LIMITS } from '@/domain/safeZip';
 import { skillDisplayName } from '@/domain/skillDisplay';
 import { skillSheetMetadata, SKILL_SHEET_COLUMNS } from '@/domain/skillSheetColumns';
+import { skillVersionKey } from '@/domain/skillVersionArchive';
 import { SKILL_VISIBILITY_OPTIONS } from '@/domain/skillVisibility';
 
 export type SkillSheetRow = {
@@ -21,9 +22,9 @@ export type SkillSheetRow = {
 };
 
 export type SkillSheetPatch = Partial<Pick<PrototypeSkillSeed,
-  'author' | 'nameEn' | 'command' | 'tags' | 'searchKeywords' | 'usageNotes' | 'callable'
-  | 'featuredInMssMarket' | 'ownerDeptIds' | 'ownerRegionIds' | 'businessScenarioId'
-  | 'visibility' | 'sourceLabel' | 'sourceType'
+  'version' | 'author' | 'nameEn' | 'command' | 'tags' | 'searchKeywords' | 'usageNotes'
+  | 'callable' | 'featuredInMssMarket' | 'ownerDeptIds' | 'ownerRegionIds'
+  | 'businessScenarioId' | 'visibility' | 'sourceLabel' | 'sourceType'
 >>;
 
 export type SkillSheetPlan = {
@@ -32,6 +33,7 @@ export type SkillSheetPlan = {
   changes: string[];
   skill?: PrototypeSkillSeed;
   existing?: PrototypeSkillSeed;
+  versionChanged?: boolean;
   error?: string;
 };
 
@@ -178,8 +180,31 @@ export function planSkillSheetRow(row: SkillSheetRow, skills: PrototypeSkillSeed
   const before: Record<string, string> = skillSheetMetadata(skill);
   const changes: string[] = [];
   const patch: SkillSheetPatch = {};
+  let versionChanged = false;
+
+  const rawVersion = row.cells.版本号?.trim() || '';
+  if (rawVersion) {
+    const nextKey = skillVersionKey(rawVersion);
+    if (!nextKey) return invalid('版本号：请填写有效版本号');
+    if (existing) {
+      const currentKey = skillVersionKey(existing.version || '1.0.0');
+      if (nextKey !== currentKey) {
+        if ((existing.versions ?? []).some(item => skillVersionKey(item.version) === nextKey)) {
+          return invalid(`版本号：「${rawVersion}」已存在于历史版本中，请填写新的版本号`);
+        }
+        versionChanged = true;
+        patch.version = rawVersion;
+        skill.version = rawVersion;
+        changes.push('版本号');
+      }
+    } else {
+      skill.version = rawVersion;
+      if (nextKey !== skillVersionKey('1.0.0')) changes.push('版本号');
+    }
+  }
+
   for (const [field, value] of Object.entries(row.cells)) {
-    if (!value || value === before[field]?.trim()) continue;
+    if (field === '版本号' || !value || value === before[field]?.trim()) continue;
     try {
       const edits = metadataPatch(field, value);
       if (!edits) continue;
@@ -194,7 +219,70 @@ export function planSkillSheetRow(row: SkillSheetRow, skills: PrototypeSkillSeed
       return invalid(`${field}：${error instanceof Error ? error.message : '无效值'}`);
     }
   }
+
   if (!existing) return { action: 'create', skill, changes };
-  if (!changes.length) return { action: 'unchanged', existing, skill: existing, changes };
-  return { action: 'update', skill, existing, changes, patch };
+  if (!changes.length) return { action: 'unchanged', existing, skill: existing, changes, versionChanged: false };
+  return { action: 'update', skill, existing, changes, patch, versionChanged };
+}
+
+/** 生成标准批量导入 Excel 模板字节（含技能明细示例行与填写说明）。 */
+export function buildSkillSheetTemplateBytes(): Uint8Array {
+  const sampleRow: Partial<Record<typeof SKILL_SHEET_COLUMNS[number], string>> = {
+    Skill名称: '示例-周报整理助手',
+    版本号: '1.0.0',
+    来源: '内部平台',
+    创建者: '张三',
+    领域信息: 'GTM',
+    区域信息: '',
+    业务场景: '日常办公',
+    英文名称: 'Weekly Report Assistant',
+    调用指令: '/weekly-report',
+    可见范围: '部门可见',
+    是否可调用: '否',
+    是否精选推荐: '否',
+    运营标签: '周报、办公提效',
+    搜索关键词: '周报、总结、复盘',
+    使用须知摘要: '提供本周工作要点即可自动生成结构化周报。',
+  };
+
+  const detailAoa = [
+    [...SKILL_SHEET_COLUMNS],
+    SKILL_SHEET_COLUMNS.map(column => sampleRow[column] ?? ''),
+  ];
+
+  const guideRows = [
+    { 规则项: '导入文件', 说明: '上传 .xlsx 或 .xls 文件，可直接使用本模板，或使用「导出全部清单」压缩包中的 Skill明细表.xlsx。' },
+    { 规则项: '按名称去重', 说明: '以「Skill名称」匹配目录。首次出现的名称会新增为草稿；表内禁止重名；未出现在表里的已有 Skill 不会被删除。' },
+    { 规则项: '增量更新与空值', 说明: '同名 Skill 只更新有差异的可写字段，留空的单元格会保留平台原值，不会覆盖清空。' },
+    { 规则项: '版本号规则', 说明: '修改已有 Skill 的「版本号」时不可与历史版本重号，系统会自动归档旧版本并保留原有技能包。' },
+    { 规则项: '技能包与正文', 说明: '批量导入仅维护表格字段信息；Skill 压缩包、正文和附件请在单个 Skill 编辑页中维护。' },
+    { 规则项: '系统只读列', 说明: 'SkillID、时间、更新者、历史版本、访问/下载/点赞统计和预留列仅用于导出展示，修改不会覆盖系统记录。' },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  const wsDetail = XLSX.utils.aoa_to_sheet(detailAoa);
+  wsDetail['!cols'] = SKILL_SHEET_COLUMNS.map(column => ({
+    wch: Math.min(28, Math.max(12, String(column).length + 4)),
+  }));
+  const wsGuide = XLSX.utils.json_to_sheet(guideRows);
+  wsGuide['!cols'] = [{ wch: 18 }, { wch: 96 }];
+  XLSX.utils.book_append_sheet(wb, wsDetail, '技能明细');
+  XLSX.utils.book_append_sheet(wb, wsGuide, '填写说明');
+
+  return new Uint8Array(XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+}
+
+export function downloadSkillSheetTemplate(): void {
+  const bytes = buildSkillSheetTemplateBytes();
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'Skill批量导入模板.xlsx';
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
