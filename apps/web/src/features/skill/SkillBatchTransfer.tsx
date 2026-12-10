@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 读取 Excel 明细表、当前 Skill 目录和逐条保存接口。
+ * [INPUT]: 读取 Excel 明细表、全量导出目录、当前成员可编辑目录和逐条保存接口。
  * [OUTPUT]: 导出 SkillBatchTransfer，提供虚线文件投放区、模板下载、差异预览及字段保存。
- * [POS]: 后台 Skill 管理页的批量导入入口。仅维护表格字段，按名称去重，不删除已有 Skill。
+ * [POS]: 后台 Skill 管理页的批量导入入口。按全量目录去重匹配，超出组织范围的改动在预览阶段拦截。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useRef, useState, type DragEvent } from 'react';
@@ -9,6 +9,7 @@ import {
   CatalogConflictError,
   createSkillFromSheetApi,
   fetchSkillCatalogApi,
+  fetchSkillExportApi,
   saveSkillSheetUpdate,
 } from '@/api/persistenceApi';
 import { CenterModal } from '@/components/center/CenterShell';
@@ -76,12 +77,17 @@ export function SkillBatchTransfer() {
         throw new Error(`Excel 文件超过 ${PACKAGE_UPLOAD_MAX_LABEL} 上限`);
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const [rows, skills] = await Promise.all([
+      const [rows, exported, editableSkills] = await Promise.all([
         parseSkillSheet(bytes),
+        fetchSkillExportApi(),
         fetchSkillCatalogApi(),
       ]);
+      const editableIds = new Set(editableSkills.map(skill => skill.id));
       setSelectedFile({ name: file.name, size: file.size });
-      setPreviewRows(rows.map(row => ({ row, plan: planSkillSheetRow(row, skills) })));
+      setPreviewRows(rows.map(row => ({
+        row,
+        plan: planSkillSheetRow(row, exported.skills, { editableIds }),
+      })));
     } catch (e) {
       setError(e instanceof Error ? e.message : '读取 Excel 失败');
     } finally {

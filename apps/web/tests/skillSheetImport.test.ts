@@ -142,3 +142,44 @@ test('版本号变更写入新版本，同版本不触发更新，历史版本�
   assert.equal(dupPlan.action, 'invalid');
   assert.match(dupPlan.error ?? '', /历史版本/);
 });
+
+test('非超管按全量目录比对：未改动的他组织 Skill 显示无变化而非新增草稿，改动则标无法导入', async () => {
+  const otherOrgSkill: PrototypeSkillSeed = {
+    ...old,
+    id: 'skill-other-org',
+    name: '其他部门技能',
+    nameZh: '其他部门技能',
+    ownerDeptIds: ['hr'],
+    ownerRegionId: 'europe',
+    ownerRegionIds: ['europe'],
+  };
+  const allSkills = [old, otherOrgSkill];
+  const editableIds = new Set([old.id]);
+
+  // 1. 导出表原样回导：超出本人组织范围的 Skill 未改字段时保持 unchanged，不会误判成新增草稿
+  const unchangedMeta = columns.skillSheetMetadata(otherOrgSkill);
+  const [unchangedRow] = await api.parseSkillSheet(sheet([
+    Object.keys(unchangedMeta),
+    Object.values(unchangedMeta),
+  ]));
+  const unchangedPlan = api.planSkillSheetRow(unchangedRow!, allSkills, { editableIds });
+  assert.equal(unchangedPlan.action, 'unchanged');
+
+  // 2. 尝试修改超出组织范围的 Skill：预览直接拦截并说明原因
+  const [forbiddenEditRow] = await api.parseSkillSheet(sheet([
+    ['Skill名称', '运营标签'],
+    ['其他部门技能', '新标签'],
+  ]));
+  const forbiddenPlan = api.planSkillSheetRow(forbiddenEditRow!, allSkills, { editableIds });
+  assert.equal(forbiddenPlan.action, 'invalid');
+  assert.match(forbiddenPlan.error ?? '', /无权修改其他组织范围/);
+
+  // 3. 修改本人有权编辑的 Skill 仍正常更新，全新名称正常新增
+  const [allowedEditRow, newRow] = await api.parseSkillSheet(sheet([
+    ['Skill名称', '运营标签'],
+    ['多源数据分析', '运营、更新'],
+    ['真正的新技能', '测试'],
+  ]));
+  assert.equal(api.planSkillSheetRow(allowedEditRow!, allSkills, { editableIds }).action, 'update');
+  assert.equal(api.planSkillSheetRow(newRow!, allSkills, { editableIds }).action, 'create');
+});
