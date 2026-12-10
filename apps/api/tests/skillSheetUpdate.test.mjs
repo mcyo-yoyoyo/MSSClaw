@@ -53,10 +53,11 @@ test('首次更新旧空时间戳也执行原子冲突检查；不能写入包�
   for (const data of [{ packageBlob: { id: '替换' } }, { versions: [] }, { instructions: '' }, { published: false }]) {
     await assert.rejects(patch(item.id, winner.updatedAt, data), /invalid_skill_sheet_update/);
   }
-  const outsider = { ...admin, platformRole: 'capability_ops' };
-  await assert.rejects(patch(item.id, winner.updatedAt, { author: '越权修改' }, outsider), /catalog_not_found/);
+  const nonAdmin = { ...admin, platformRole: 'capability_ops' };
+  const updatedByNonAdmin = await patch(item.id, winner.updatedAt, { author: '跨组织更新' }, nonAdmin);
+  assert.equal(updatedByNonAdmin.author, '跨组织更新');
   const stored = await readAsset(prisma, 'skill', item.id);
-  assert.deepEqual(stored, winner);
+  assert.deepEqual(stored, updatedByNonAdmin);
 });
 
 test('单条维护与表格同时从无时间戳的旧记录保存，只有一方能提交', async () => {

@@ -170,16 +170,7 @@ export function skillSheetUpdatePatch(plan: SkillSheetPlan): SkillSheetPatch {
   return plan.patch;
 }
 
-export type SkillSheetPlanOptions = {
-  /** 当前账号有权修改的 Skill ID 集合；未提供时视为全目录可修改（如超级管理员）。 */
-  editableIds?: ReadonlySet<string>;
-};
-
-export function planSkillSheetRow(
-  row: SkillSheetRow,
-  skills: PrototypeSkillSeed[],
-  options?: SkillSheetPlanOptions,
-): SkillSheetPlan {
+export function planSkillSheetRow(row: SkillSheetRow, skills: PrototypeSkillSeed[]): SkillSheetPlan {
   const invalid = (error: string): SkillSheetPlan => ({ action: 'invalid', changes: [], error });
   if (row.error) return invalid(row.error);
   const matches = skills.filter(skill => normalizedName(skillDisplayName(skill)) === row.name);
@@ -231,9 +222,6 @@ export function planSkillSheetRow(
 
   if (!existing) return { action: 'create', skill, changes };
   if (!changes.length) return { action: 'unchanged', existing, skill: existing, changes, versionChanged: false };
-  if (options?.editableIds && !options.editableIds.has(existing.id)) {
-    return invalid('无权修改其他组织范围的 Skill');
-  }
   return { action: 'update', skill, existing, changes, patch, versionChanged };
 }
 

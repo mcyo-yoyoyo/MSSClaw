@@ -194,7 +194,7 @@ export async function saveSkillSheetUpdate(
     body: JSON.stringify({ patch, expectedUpdatedAt: expectedUpdatedAt ?? null }),
   });
   if (res.status === 409) throw new CatalogConflictError();
-  if (res.status === 404) throw new Error('无权修改该 Skill 或记录不存在');
+  if (res.status === 404) throw new Error('目标 Skill 不存在，请重新选择 Excel 比对');
   if (!res.ok) {
     const detail = await readErrorMessage(res);
     if (detail === 'duplicate_skill_version') throw new Error('该版本号已存在于历史版本中，请更换新版本号');

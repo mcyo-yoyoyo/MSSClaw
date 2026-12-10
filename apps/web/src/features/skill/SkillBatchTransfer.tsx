@@ -1,21 +1,18 @@
 /**
- * [INPUT]: 读取 Excel 明细表、全量导出目录、当前成员可编辑目录和逐条保存接口。
+ * [INPUT]: 读取 Excel 明细表、全量导出目录和逐条保存接口。
  * [OUTPUT]: 导出 SkillBatchTransfer，提供虚线文件投放区、模板下载、差异预览及字段保存。
- * [POS]: 后台 Skill 管理页的批量导入入口。按全量目录去重匹配，超出组织范围的改动在预览阶段拦截。
+ * [POS]: 后台 Skill 管理页的批量导入入口。按全量目录去重匹配，支持直接新增与更新。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useRef, useState, type DragEvent } from 'react';
 import {
   CatalogConflictError,
   createSkillFromSheetApi,
-  fetchSkillCatalogApi,
   fetchSkillExportApi,
   saveSkillSheetUpdate,
 } from '@/api/persistenceApi';
 import { CenterModal } from '@/components/center/CenterShell';
-import { getCurrentOrgAffiliation, getCurrentPlatformRole, isSystemAdmin } from '@/domain/currentUser';
 import { formatPackageSize, PACKAGE_UPLOAD_MAX_BYTES, PACKAGE_UPLOAD_MAX_LABEL } from '@/domain/packageUpload';
-import { getVisibleHomeDepts, getVisibleHomeRegions } from '@/domain/rolePerspective';
 import { skillSheetMetadata } from '@/domain/skillSheetColumns';
 import {
   downloadSkillSheetTemplate,
@@ -77,16 +74,14 @@ export function SkillBatchTransfer() {
         throw new Error(`Excel 文件超过 ${PACKAGE_UPLOAD_MAX_LABEL} 上限`);
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const [rows, exported, editableSkills] = await Promise.all([
+      const [rows, exported] = await Promise.all([
         parseSkillSheet(bytes),
         fetchSkillExportApi(),
-        fetchSkillCatalogApi(),
       ]);
-      const editableIds = new Set(editableSkills.map(skill => skill.id));
       setSelectedFile({ name: file.name, size: file.size });
       setPreviewRows(rows.map(row => ({
         row,
-        plan: planSkillSheetRow(row, exported.skills, { editableIds }),
+        plan: planSkillSheetRow(row, exported.skills),
       })));
     } catch (e) {
       setError(e instanceof Error ? e.message : '读取 Excel 失败');
@@ -109,19 +104,6 @@ export function SkillBatchTransfer() {
       setProgress(`正在保存第 ${row.row} 行：${row.name}`);
       try {
         const skill = plan.skill;
-        const role = getCurrentPlatformRole();
-        if (!isSystemAdmin(role)) {
-          const org = getCurrentOrgAffiliation();
-          const depts = getVisibleHomeDepts(org, role);
-          const regions = getVisibleHomeRegions(org, role);
-          for (const item of [plan.existing, skill]) {
-            if (!item) continue;
-            if (item.ownerDeptIds?.some(id => !depts.includes(id))) throw new Error('应用领域超出当前组织范围');
-            if (item.ownerRegionIds?.some(id => !regions.includes(id)) || (item.ownerRegionId && !regions.includes(item.ownerRegionId))) {
-              throw new Error('应用区域超出当前组织范围');
-            }
-          }
-        }
         const item = plan.action === 'create'
           ? await createSkillFromSheetApi(skill)
           : await saveSkillSheetUpdate(skill.id, skillSheetUpdatePatch(plan), plan.existing?.updatedAt);

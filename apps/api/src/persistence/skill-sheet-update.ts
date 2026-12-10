@@ -1,13 +1,13 @@
 /**
- * [INPUT]: 当前成员、预览时的更新时间与 Excel 明细字段差异（含版本号）。
- * [OUTPUT]: 导出 skillVersionKey 及 patchSkillSheetMetadata，更新并返回一条可见 Skill。
+ * [INPUT]: 操作人、预览时的更新时间与 Excel 明细字段差异（含版本号）。
+ * [OUTPUT]: 导出 skillVersionKey 及 patchSkillSheetMetadata，更新并返回该 Skill。
  * [POS]: 在目录事务内锁定记录，只写表格实际改动的字段。版本变更时自动归档旧版本，保留原技能包。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { catalogScope, readAsset, type CatalogViewer } from './asset-catalog';
+import { readAsset, type CatalogViewer } from './asset-catalog';
 import { appendOperationLogs, type OperationActor } from './operation-log';
 
 export const skillVersionKey = (value: string) => value.trim().replace(/^(?:v\s*)+/i, '').toLowerCase();
@@ -42,6 +42,7 @@ export async function patchSkillSheetMetadata(
   id: string,
   body: unknown,
 ) {
+  void viewer;
   const parsed = sheetUpdate.safeParse(body);
   if (!parsed.success) throw new BadRequestException('invalid_skill_sheet_update');
   const { expectedUpdatedAt, patch } = parsed.data;
@@ -49,15 +50,14 @@ export async function patchSkillSheetMetadata(
   const now = new Date();
   if (now.toISOString() === expectedUpdatedAt) now.setTime(now.getTime() + 1);
   const nextUpdatedAt = now.toISOString();
-  const scope = { id, ...catalogScope('skill', viewer) };
 
-  // 一次 UPDATE 同时检查权限与预览版本并加行锁。后续校验失败会自动回滚事务。
+  // 一次 UPDATE 同时检查记录存在与预览版本并加行锁。已由控制器校验 skills 编辑菜单权限，不按组织范围拦截。
   const changed = await tx.skill.updateMany({
-    where: { ...scope, sourceUpdatedAt: expectedUpdatedAt },
+    where: { id, sourceUpdatedAt: expectedUpdatedAt },
     data: { sourceUpdatedAt: nextUpdatedAt, updatedBy: actor.name },
   });
   if (!changed.count) {
-    if (!await tx.skill.findFirst({ where: scope, select: { id: true } })) throw new NotFoundException('catalog_not_found');
+    if (!await tx.skill.findFirst({ where: { id }, select: { id: true } })) throw new NotFoundException('catalog_not_found');
     throw new ConflictException('catalog_conflict');
   }
 
