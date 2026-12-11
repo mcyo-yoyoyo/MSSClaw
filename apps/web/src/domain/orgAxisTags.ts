@@ -1,14 +1,22 @@
+/**
+ * [INPUT]: 读取运行时动态组织字典（HQ_DEPTS / REGIONS）、成员归属和角色。
+ * [OUTPUT]: 提供按后台顺序排列的领域/区域筛选项、越权裁剪与卡片组织轴标签。
+ * [POS]: 侧边栏与首页筛选器从这里按后台部门配置生成选项，不再使用静态硬编码列表。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import {
-  CHINA_REGION_ID,
+  HQ_DEPTS,
   HQ_REGION_ID,
+  REGIONS,
   getDeptLabel,
   getRegionLabel,
+  isDeptId,
+  isRegionId,
   regionMatchesSelection,
-  sortDeptIdsByLabel,
-  sortRegionIdsByLabel,
   unrestrictedRegionMatchesSelection,
   type DeptId,
   type OrgAffiliation,
+  type OrgUnit,
   type RegionId,
 } from '@/domain/orgTaxonomy';
 import type { PlatformRole } from '@/domain/rbac';
@@ -25,29 +33,6 @@ const ROLE_LABEL = Object.fromEntries(
   SKILL_ROLE_CATEGORIES.map((r) => [r.id, r.label]),
 ) as Record<SkillRoleId, string>;
 
-/** 展示用区域 */
-const REGION_SHOW: RegionId[] = [
-  HQ_REGION_ID,
-  'apac',
-  'mea',
-  'latam',
-  'europe',
-  'eurasia',
-  CHINA_REGION_ID,
-];
-
-/** 展示用领域（与左栏展示序对齐） */
-const DEPT_SHOW: DeptId[] = [
-  'gtm',
-  'mkt',
-  'ecommerce',
-  'service',
-  'channel',
-  'retail',
-  'hr',
-  'quality',
-];
-
 export function getSkillOrgAxisTags(skill: {
   id: string;
   ownerDeptIds?: DeptId[];
@@ -58,14 +43,14 @@ export function getSkillOrgAxisTags(skill: {
   if (role) {
     tags.push({ axis: 'global', id: role, label: ROLE_LABEL[role] });
   }
-  if (skill.ownerRegionId && REGION_SHOW.includes(skill.ownerRegionId)) {
+  if (skill.ownerRegionId && isRegionId(skill.ownerRegionId)) {
     tags.push({
       axis: 'region',
       id: skill.ownerRegionId,
       label: getRegionLabel(skill.ownerRegionId),
     });
   }
-  const dept = (skill.ownerDeptIds ?? []).find((d) => DEPT_SHOW.includes(d));
+  const dept = (skill.ownerDeptIds ?? []).find((d) => isDeptId(d));
   if (dept) {
     tags.push({ axis: 'dept', id: dept, label: getDeptLabel(dept) });
   }
@@ -84,33 +69,24 @@ export function getScenarioOrgAxisTags(input: {
       tags.push({ axis: 'global', id: role, label: ROLE_LABEL[role] });
     }
   }
-  if (input.ownerRegionId && REGION_SHOW.includes(input.ownerRegionId)) {
+  if (input.ownerRegionId && isRegionId(input.ownerRegionId)) {
     tags.push({
       axis: 'region',
       id: input.ownerRegionId,
       label: getRegionLabel(input.ownerRegionId),
     });
   }
-  const dept = (input.ownerDeptIds ?? []).find((d) => DEPT_SHOW.includes(d));
+  const dept = (input.ownerDeptIds ?? []).find((d) => isDeptId(d));
   if (dept) {
     tags.push({ axis: 'dept', id: dept, label: getDeptLabel(dept) });
   }
   return tags.slice(0, 3);
 }
 
-/** 筛选下拉：区域二级（全量字典） */
-export const REGION_FILTER_OPTIONS: RegionId[] = [
-  HQ_REGION_ID,
-  'apac',
-  'mea',
-  'latam',
-  'europe',
-  'eurasia',
-  CHINA_REGION_ID,
-];
-
-/** 筛选下拉：领域二级（全量字典） */
-export const DEPT_FILTER_OPTIONS: DeptId[] = DEPT_SHOW;
+export type OrgFilterCatalogs = {
+  depts?: readonly OrgUnit[];
+  regions?: readonly OrgUnit[];
+};
 
 /**
  * 左侧「领域 / 区域」菜单是否展示全量选项。
@@ -123,43 +99,48 @@ export function hasFullOrgFilterCatalog(_role?: PlatformRole): boolean {
 }
 
 /**
- * 视角筛选项 · 领域：短期全量；后续若恢复菜单裁剪，非全量角色仅本人所属职能。
+ * 视角筛选项 · 领域：读取管理后台启用的部门字典并保留后台配置的 sort 顺序。
  */
 export function getScopedDeptFilterOptions(
   affiliation: OrgAffiliation,
   role?: PlatformRole,
+  deptsCatalog: readonly OrgUnit[] = HQ_DEPTS,
 ): DeptId[] {
+  const catalogIds = deptsCatalog.map((d) => d.id);
   if (hasFullOrgFilterCatalog(role)) {
-    return sortDeptIdsByLabel([...DEPT_FILTER_OPTIONS]);
+    return catalogIds;
   }
-  const mine = (affiliation.deptIds ?? []).filter((d) => DEPT_FILTER_OPTIONS.includes(d));
-  return sortDeptIdsByLabel(mine);
+  const mine = new Set(affiliation.deptIds ?? []);
+  return catalogIds.filter((id) => mine.has(id));
 }
 
 /**
- * 视角筛选项 · 区域：短期全量；后续若恢复菜单裁剪，一线仅本区域、机关岗至少「机关」。
+ * 视角筛选项 · 区域：读取管理后台启用的区域字典并保留后台配置的 sort 顺序。
  */
 export function getScopedRegionFilterOptions(
   affiliation: OrgAffiliation,
   role?: PlatformRole,
+  regionsCatalog: readonly OrgUnit[] = REGIONS,
 ): RegionId[] {
+  const catalogIds = regionsCatalog.map((r) => r.id);
   if (hasFullOrgFilterCatalog(role)) {
-    return sortRegionIdsByLabel([...REGION_FILTER_OPTIONS]);
+    return catalogIds;
   }
-  if (affiliation.regionId && REGION_FILTER_OPTIONS.includes(affiliation.regionId)) {
-    return sortRegionIdsByLabel([affiliation.regionId]);
+  if (affiliation.regionId && catalogIds.includes(affiliation.regionId)) {
+    return [affiliation.regionId];
   }
-  return [HQ_REGION_ID];
+  return catalogIds.includes(HQ_REGION_ID) ? [HQ_REGION_ID] : catalogIds.slice(0, 1);
 }
 
-/** 去掉越权勾选（换账号后）；短期全量目录下等同透传 */
+/** 去掉已停用或越权的勾选（换账号或后台停用部门后生效） */
 export function clampOrgPerspectiveSelection(
   sel: OrgPerspectiveSelection,
   affiliation: OrgAffiliation,
   role?: PlatformRole,
+  catalogs?: OrgFilterCatalogs,
 ): OrgPerspectiveSelection {
-  const depts = new Set(getScopedDeptFilterOptions(affiliation, role));
-  const regions = new Set(getScopedRegionFilterOptions(affiliation, role));
+  const depts = new Set(getScopedDeptFilterOptions(affiliation, role, catalogs?.depts));
+  const regions = new Set(getScopedRegionFilterOptions(affiliation, role, catalogs?.regions));
   return {
     global: sel.global,
     dept: sel.dept.filter((d) => depts.has(d)),

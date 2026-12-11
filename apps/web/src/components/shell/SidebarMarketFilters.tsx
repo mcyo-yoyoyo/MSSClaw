@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 订阅管理后台同步的部门/区域字典（useOrgTaxonomyStore）、当前会话与市场筛选状态。
+ * [OUTPUT]: 导出 SidebarMarketFilters，渲染按后台顺序排列的领域与区域筛选项。
+ * [POS]: 门户左侧栏筛选区；后台增删改名、停用或拖拽排序后实时更新。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { useEffect, useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import { getDeptLabel, getRegionLabel, type DeptId, type RegionId } from '@/domain/orgTaxonomy';
@@ -9,6 +15,7 @@ import {
 } from '@/domain/orgAxisTags';
 import { openMssMarketHub } from '@/domain/openHomeJourney';
 import { useMarketFilterStore } from '@/stores/marketFilterStore';
+import { useOrgTaxonomyStore } from '@/stores/orgTaxonomyStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useAppViewStore } from '@/stores/appViewStore';
 import type { AppView } from '@/domain/appView';
@@ -66,6 +73,9 @@ export function SidebarMarketFilters({ collapsed }: { collapsed: boolean }) {
   const toggleSidebar = useAppViewStore((s) => s.toggleSidebar);
   const orgSelection = useMarketFilterStore((s) => s.orgSelection);
   const setOrgSelection = useMarketFilterStore((s) => s.setOrgSelection);
+  const taxonomyLoaded = useOrgTaxonomyStore((s) => s.loaded);
+  const depts = useOrgTaxonomyStore((s) => s.depts);
+  const regions = useOrgTaxonomyStore((s) => s.regions);
 
   const jumpToMss = ORG_NAV_JUMP_VIEWS.includes(appView);
 
@@ -77,17 +87,30 @@ export function SidebarMarketFilters({ collapsed }: { collapsed: boolean }) {
     [user?.deptIds, user?.regionId],
   );
 
+  const deptLabelById = useMemo(
+    () => new Map(depts.map((item) => [item.id, item.label])),
+    [depts],
+  );
+  const regionLabelById = useMemo(
+    () => new Map(regions.map((item) => [item.id, item.label])),
+    [regions],
+  );
+
   const deptOptions = useMemo(
-    () => getScopedDeptFilterOptions(affiliation, user?.platformRole),
-    [affiliation, user?.platformRole],
+    () => getScopedDeptFilterOptions(affiliation, user?.platformRole, depts),
+    [affiliation, user?.platformRole, depts],
   );
   const regionOptions = useMemo(
-    () => getScopedRegionFilterOptions(affiliation, user?.platformRole),
-    [affiliation, user?.platformRole],
+    () => getScopedRegionFilterOptions(affiliation, user?.platformRole, regions),
+    [affiliation, user?.platformRole, regions],
   );
 
   useEffect(() => {
-    const next = clampOrgPerspectiveSelection(orgSelection, affiliation, user?.platformRole);
+    if (!taxonomyLoaded) return;
+    const next = clampOrgPerspectiveSelection(orgSelection, affiliation, user?.platformRole, {
+      depts,
+      regions,
+    });
     if (
       next.dept.join() !== orgSelection.dept.join() ||
       next.region.join() !== orgSelection.region.join()
@@ -95,7 +118,7 @@ export function SidebarMarketFilters({ collapsed }: { collapsed: boolean }) {
       setOrgSelection(next);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [affiliation.deptIds.join(','), affiliation.regionId, user?.platformRole]);
+  }, [affiliation.deptIds.join(','), affiliation.regionId, user?.platformRole, taxonomyLoaded, depts, regions]);
 
   const filtersActive = !isOrgPerspectiveEmpty(orgSelection);
   const selectedDept = orgSelection.dept[0] ?? null;
@@ -147,7 +170,7 @@ export function SidebarMarketFilters({ collapsed }: { collapsed: boolean }) {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex min-h-0 flex-1 flex-col justify-start gap-3 overflow-hidden pt-1">
+      <div className="scroll-hidden flex min-h-0 flex-1 flex-col justify-start gap-3 overflow-y-auto pt-1">
         <section className="shrink-0">
           <div className="space-y-0.5">
             <DimRow
@@ -158,7 +181,7 @@ export function SidebarMarketFilters({ collapsed }: { collapsed: boolean }) {
             {deptOptions.map((id) => (
               <DimRow
                 key={id}
-                label={getDeptLabel(id)}
+                label={deptLabelById.get(id) ?? getDeptLabel(id)}
                 active={selectedDept === id}
                 onClick={() => selectDept(id as DeptId)}
               />
@@ -176,7 +199,7 @@ export function SidebarMarketFilters({ collapsed }: { collapsed: boolean }) {
             {regionOptions.map((id) => (
               <DimRow
                 key={id}
-                label={getRegionLabel(id)}
+                label={regionLabelById.get(id) ?? getRegionLabel(id)}
                 active={selectedRegion === id}
                 onClick={() => selectRegion(id as RegionId)}
               />

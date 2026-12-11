@@ -8,6 +8,8 @@
 
 `markdownRender.ts` 转义 Markdown 正文，限定链接协议，并按调用方设置加载图片。
 
+`orgAxisTags.ts` 按管理后台启用的部门与区域字典生成侧栏及首页筛选项，保留后台维护顺序。
+
 ## Skill 运行
 
 `skillVersionDownloads.ts` 为详情和运营提供相同的版本行。每行独立选择下载链接、归档包和按钮可见性。

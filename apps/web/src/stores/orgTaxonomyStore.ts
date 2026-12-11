@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 从 /api/v1/org/taxonomy 读取启用的区域与领域字典。
+ * [OUTPUT]: 提供 depts、regions、loaded 状态及字典刷新与维护操作。
+ * [POS]: 门户侧栏、首页筛选与后台部门管理共用的响应式组织字典 store。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { create } from 'zustand';
 import {
   DEFAULT_HQ_DEPTS,
@@ -28,6 +34,7 @@ function persist(depts: OrgUnit[], regions: OrgUnit[]) {
 }
 
 interface OrgTaxonomyState {
+  loaded: boolean;
   depts: OrgUnit[];
   regions: OrgUnit[];
   toast: string | null;
@@ -46,6 +53,7 @@ const initial = { depts: [] as OrgUnit[], regions: [] as OrgUnit[] };
 setOrgTaxonomy(initial.depts, initial.regions);
 
 export const useOrgTaxonomyStore = create<OrgTaxonomyState>((set, get) => ({
+  loaded: false,
   depts: initial.depts,
   regions: initial.regions,
   toast: null,
@@ -55,7 +63,7 @@ export const useOrgTaxonomyStore = create<OrgTaxonomyState>((set, get) => ({
     void (async () => {
       if (!isApiEnabled()) {
         useDataFetchNotice.getState().markFailed();
-        const next = { depts: [], regions: [] };
+        const next = { depts: [], regions: [], loaded: false };
         setOrgTaxonomy(next.depts, next.regions);
         set(next);
         return;
@@ -68,13 +76,14 @@ export const useOrgTaxonomyStore = create<OrgTaxonomyState>((set, get) => ({
         const next = {
           regions: toUnits(body.regions),
           depts: toUnits(body.domains),
+          loaded: true,
         };
         useDataFetchNotice.getState().markOk();
         setOrgTaxonomy(next.depts, next.regions);
         set(next);
       } catch {
         useDataFetchNotice.getState().markFailed();
-        const next = { depts: [], regions: [] };
+        const next = { depts: [], regions: [], loaded: false };
         setOrgTaxonomy(next.depts, next.regions);
         set(next);
       }

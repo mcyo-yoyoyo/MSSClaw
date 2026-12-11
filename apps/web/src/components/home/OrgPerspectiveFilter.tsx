@@ -12,6 +12,7 @@ import {
   type OrgPerspectiveSelection,
 } from '@/domain/orgAxisTags';
 import { HOME_FILTER_TRIGGER_CLASS } from '@/components/home/homeFilterChrome';
+import { useOrgTaxonomyStore } from '@/stores/orgTaxonomyStore';
 import { useSessionStore } from '@/stores/sessionStore';
 
 type AxisKey = 'global' | 'region' | 'dept';
@@ -32,6 +33,9 @@ export function OrgPerspectiveFilter({ value, onChange }: OrgPerspectiveFilterPr
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const user = useSessionStore((s) => s.user);
+  const taxonomyLoaded = useOrgTaxonomyStore((s) => s.loaded);
+  const depts = useOrgTaxonomyStore((s) => s.depts);
+  const regions = useOrgTaxonomyStore((s) => s.regions);
 
   const affiliation = useMemo(
     () => ({
@@ -42,21 +46,25 @@ export function OrgPerspectiveFilter({ value, onChange }: OrgPerspectiveFilterPr
   );
 
   const deptOptions = useMemo(
-    () => getScopedDeptFilterOptions(affiliation, user?.platformRole),
-    [affiliation, user?.platformRole],
+    () => getScopedDeptFilterOptions(affiliation, user?.platformRole, depts),
+    [affiliation, user?.platformRole, depts],
   );
   const regionOptions = useMemo(
-    () => getScopedRegionFilterOptions(affiliation, user?.platformRole),
-    [affiliation, user?.platformRole],
+    () => getScopedRegionFilterOptions(affiliation, user?.platformRole, regions),
+    [affiliation, user?.platformRole, regions],
   );
 
   const valueRef = useRef(value);
   valueRef.current = value;
 
-  // 登录归属变化时，裁掉越权勾选（全球轴由父级在换账号时清空）
+  // 登录归属或后台部门字典变化时，裁掉越权或已停用的勾选（全球轴由父级在换账号时清空）
   useEffect(() => {
+    if (!taxonomyLoaded) return;
     const current = valueRef.current;
-    const next = clampOrgPerspectiveSelection(current, affiliation, user?.platformRole);
+    const next = clampOrgPerspectiveSelection(current, affiliation, user?.platformRole, {
+      depts,
+      regions,
+    });
     if (
       next.dept.join() !== current.dept.join() ||
       next.region.join() !== current.region.join()
@@ -67,6 +75,9 @@ export function OrgPerspectiveFilter({ value, onChange }: OrgPerspectiveFilterPr
     affiliation.deptIds.join(','),
     affiliation.regionId,
     user?.platformRole,
+    taxonomyLoaded,
+    depts,
+    regions,
     onChange,
   ]);
 
