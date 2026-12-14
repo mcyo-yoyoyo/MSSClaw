@@ -59,6 +59,7 @@ test('快照写入后原样读回：顺序、详情、版本、编排都保留�
         { version: '1.0', status: 'retired' },
       ],
       createdAt: '2026-09-01',
+      contentUpdatedAt: '2026-10-25T12:00:00Z',
       ownerRegionId: null,
     }),
     skill('skill-a'),
@@ -101,6 +102,10 @@ test('校验：未知字段、必填缺失、类型不符、重复 id、重复�
   assert.throws(
     () => prepareAssets('skill', [skill('s1', { versions: [{ version: '1.0' }, { version: '1.0' }] })]),
     /duplicate_version_1\.0/,
+  );
+  assert.throws(
+    () => prepareAssets('skill', [skill('s2', { contentUpdatedAt: 123 })]),
+    /contentUpdatedAt_must_be_string/,
   );
 });
 

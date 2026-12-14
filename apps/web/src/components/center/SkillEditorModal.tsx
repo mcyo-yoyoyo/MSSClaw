@@ -5,6 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { archiveSkillVersion } from '@/domain/skillVersionArchive';
+import { resolveSkillContentUpdatedAt } from '@/domain/contentBadges';
 import { skillDownloadUrl } from '@/domain/skillDownload';
 import { useEffect, useRef, useState } from 'react';
 import { SkillHubTagEditor } from '@/components/center/SkillHubTagFields';
@@ -185,6 +186,7 @@ function normalizeSkillForm(skill: PrototypeSkillSeed): PrototypeSkillSeed {
       hardwareNetwork: skill.envInfo?.hardwareNetwork ?? '',
     },
     createdAt: skill.createdAt,
+    contentUpdatedAt: skill.contentUpdatedAt,
     updatedAt: skill.updatedAt,
     updatedBy: skill.updatedBy,
     ownerDeptIds: Array.isArray(skill.ownerDeptIds)
@@ -591,6 +593,15 @@ export function SkillEditorModal({ target, onClose }: SkillEditorModalProps) {
     };
     const hasEnv = Object.values(envInfo).some(Boolean);
 
+    const normalizedCaseAttachments = (form.caseAttachments ?? []).length
+      ? form.caseAttachments
+      : undefined;
+    const contentUpdatedAt = resolveSkillContentUpdatedAt(
+      prev ?? undefined,
+      { packageBlob: form.packageBlob, caseAttachments: normalizedCaseAttachments },
+      stamp,
+    );
+
     const draft = syncSkillZhPrimary({
       ...form,
       id,
@@ -614,7 +625,7 @@ export function SkillEditorModal({ target, onClose }: SkillEditorModalProps) {
           output: c.output?.trim() || undefined,
         }))
         .filter((c) => c.title),
-      caseAttachments: (form.caseAttachments ?? []).length ? form.caseAttachments : undefined,
+      caseAttachments: normalizedCaseAttachments,
       packageBlob: form.packageBlob,
       envInfo: hasEnv ? envInfo : undefined,
       author: form.author?.trim() || userName,
@@ -640,6 +651,7 @@ export function SkillEditorModal({ target, onClose }: SkillEditorModalProps) {
       // 新配置只写 Skill Hub 精选字段；featuredInDoTask 仅保留旧数据读取兼容。
       featuredInMssMarket: Boolean(form.featuredInMssMarket),
       createdAt: prev?.createdAt || form.createdAt || stamp,
+      contentUpdatedAt,
       updatedAt: stamp,
       updatedBy: userName,
     });

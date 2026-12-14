@@ -11,6 +11,7 @@ import type {
   AssetApprovalRequest,
 } from '@/domain/assetApproval';
 import { approvalActionTitle } from '@/domain/assetApproval';
+import { resolveSkillContentUpdatedAt } from '@/domain/contentBadges';
 import { getCurrentUserId, getCurrentUserName } from '@/domain/currentUser';
 import { useMarketplaceStore } from '@/stores/marketplaceStore';
 import { usePortalContentStore } from '@/stores/portalContentStore';
@@ -201,6 +202,14 @@ async function applyApproval(kind: AssetApprovalKind, assetId: string, req: Asse
             });
           }
         }
+        const nextContentUpdatedAt =
+          wantUpdate && nextPackage
+            ? resolveSkillContentUpdatedAt(
+                skill,
+                { packageBlob: nextPackage, caseAttachments: skill.caseAttachments },
+                stamp,
+              )
+            : skill.contentUpdatedAt;
         market.upsertSkill({
           ...skill,
           // Skill 发布终审通过只更新 published；callable/精选沿用提交时保存的值。
@@ -210,6 +219,7 @@ async function applyApproval(kind: AssetApprovalKind, assetId: string, req: Asse
           ...(wantUpdate ? { versions } : {}),
           // 终审通过才把新包写成当前包——此前只改版本号，包始终是旧的
           ...(wantUpdate && nextPackage ? { packageBlob: nextPackage } : {}),
+          ...(nextContentUpdatedAt ? { contentUpdatedAt: nextContentUpdatedAt } : {}),
           updatedAt: stamp,
           updatedBy: actor,
         });

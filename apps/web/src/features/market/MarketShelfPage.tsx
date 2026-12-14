@@ -702,6 +702,7 @@ export function MarketShelfPage({
         ownerDeptIds: s.ownerDeptIds,
         ownerRegionId: s.ownerRegionId,
         createdAt: s.createdAt,
+        contentUpdatedAt: s.contentUpdatedAt,
         updatedAt: s.updatedAt,
         sourceOrder,
       };

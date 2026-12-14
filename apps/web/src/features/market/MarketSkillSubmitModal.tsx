@@ -254,6 +254,7 @@ export function MarketSkillSubmitModal({
     }
 
     try {
+      const stamp = new Date().toISOString();
       let draft = syncSkillZhPrimary({
         id,
         name: nameZh,
@@ -289,6 +290,10 @@ export function MarketSkillSubmitModal({
         callable,
         // 新配置只写 Skill Hub 精选字段；featuredInDoTask 仅保留旧数据读取兼容。
         featuredInMssMarket: featured,
+        createdAt: stamp,
+        ...(packageBlob ? { contentUpdatedAt: stamp } : {}),
+        updatedAt: stamp,
+        updatedBy: userName,
       } as PrototypeSkillSeed);
 
       draft = syncSkillZhPrimary(draft);

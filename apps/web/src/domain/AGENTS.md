@@ -10,6 +10,8 @@
 
 `orgAxisTags.ts` 按管理后台启用的部门与区域字典生成侧栏及首页筛选项，保留后台维护顺序。
 
+`contentBadges.ts` 定义资产 14 天 NEW 标签规则、Skill 技能包/案例附件 `contentUpdatedAt` 更新判定，以及严格基于 `createdAt` 的本月新增统计口径。
+
 ## Skill 运行
 
 `skillVersionDownloads.ts` 为详情和运营提供相同的版本行。每行独立选择下载链接、归档包和按钮可见性。

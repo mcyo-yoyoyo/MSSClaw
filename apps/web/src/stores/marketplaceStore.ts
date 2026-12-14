@@ -703,8 +703,10 @@ export const useMarketplaceStore = create<MarketplaceState>((set, get) => ({
           ? await retainImportedPackage(file)
           : undefined;
 
+      const stamp = new Date().toISOString();
       for (const parsed of items) {
         const idTaken = get().skills.some((s) => s.id === parsed.id);
+        const resolvedPackageBlob = parsed.packageBlob ?? packageBlob;
         const skill: PrototypeSkillSeed = {
           ...(idTaken
             ? { ...parsed, id: `skill-import-${Date.now()}-${importedSkills.length}` }
@@ -716,7 +718,12 @@ export const useMarketplaceStore = create<MarketplaceState>((set, get) => ({
           visibility: parsed.visibility === 'org' || parsed.visibility === 'private'
             ? parsed.visibility
             : 'public',
-          packageBlob: parsed.packageBlob ?? packageBlob,
+          packageBlob: resolvedPackageBlob,
+          createdAt: parsed.createdAt || stamp,
+          ...(resolvedPackageBlob || parsed.caseAttachments?.length
+            ? { contentUpdatedAt: stamp }
+            : {}),
+          updatedAt: stamp,
         };
 
         get().upsertSkill(skill, true);

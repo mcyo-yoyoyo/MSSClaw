@@ -39,15 +39,23 @@ export function useKnowledgeToolResults(query: string) {
     const matchedTools = searchCapabilitiesByIntent(query, uniqueTools, uniqueTools.length).map(hit => hit.card);
     const sceneToolIds = new Set(filterInternalOfficeScenesBySearch(materializeOfficeScenes(scenes, visibleTools), query, visibleTools).flatMap(scene => scene.tools.map(tool => tool.id)));
     const toolResults = [...new Map([...matchedTools, ...uniqueTools.filter(card => card.kind === 'internal' && sceneToolIds.has(card.id))].map(card => [card.id, card])).values()];
-    const capability = (id: string, title: string, description: string, icon: string | undefined, assetType: 'skill' | 'agent', createdAt?: string): Card => ({
+    const capability = (
+      id: string,
+      title: string,
+      description: string,
+      icon: string | undefined,
+      assetType: 'skill' | 'agent',
+      createdAt?: string,
+      contentUpdatedAt?: string,
+    ): Card => ({
       id, title, description, icon: icon || (assetType === 'skill' ? 'fa-cube' : 'fa-robot'), assetType, kind: 'projects',
       badges: [{ label: assetType === 'skill' ? 'Skill' : 'Agent', tone: 'type' }], featured: false, heat: 0,
-      securityLevel: 'mss', hasHowto: true, primaryAction: 'detail', createdAt,
+      securityLevel: 'mss', hasHowto: true, primaryAction: 'detail', createdAt, contentUpdatedAt,
     });
     const skillResults = skills.filter(s => s.published && canViewAsset(s, viewer)).filter(s => matchesSkillHubSearch({
       title: [skillDisplayName(s), s.name, s.nameZh, s.nameEn].filter(Boolean).join(' '),
       description: [skillDisplayDesc(s), s.desc, s.descZh, s.descEn, assetCreatorName(s)].filter(Boolean).join(' '), instructions: s.instructions,
-    }, query)).map(s => capability(s.id, skillDisplayName(s), skillDisplayDesc(s), s.icon, 'skill', s.createdAt));
+    }, query)).map(s => capability(s.id, skillDisplayName(s), skillDisplayDesc(s), s.icon, 'skill', s.createdAt, s.contentUpdatedAt));
     const agentResults = agents.filter(a => a.published && canViewAsset(a, viewer)).filter(a => matchesAgentHubSearch({
       title: a.name, description: a.desc, tags: [
         ...(a.scenarioTags || []), a.bizLine, a.businessScenarioId ? getBusinessScenarioMeta(a.businessScenarioId).label : '',

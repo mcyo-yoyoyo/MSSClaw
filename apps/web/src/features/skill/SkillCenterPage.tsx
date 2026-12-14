@@ -57,6 +57,7 @@ import { MarketSkillDetailModal } from '@/features/market/MarketSkillDetailModal
 import type { MarketShelfCard as MarketShelfCardModel } from '@/domain/marketShelf';
 import { downloadAllSkillsZip, downloadSkillFile } from '@/domain/skillExport';
 import { skillDisplayDesc, skillDisplayName } from '@/domain/skillDisplay';
+import { skillCreatedMonthKey } from '@/domain/contentBadges';
 import {
   findHomogenizationHits,
   homogenizationWarningCount,
@@ -79,10 +80,7 @@ function monthKey(d = new Date()) {
 }
 
 function skillMonthStamp(s: PrototypeSkillSeed): string | null {
-  const raw = s.createdAt || s.updatedAt || null;
-  if (!raw || raw === '—') return null;
-  const m = String(raw).match(/^(\d{4}-\d{2})/);
-  return m?.[1] ?? null;
+  return skillCreatedMonthKey(s);
 }
 
 /** 看板排序的图标与文案；沿用 FA6 的排序图标，避免 ▲▼ 字形对不齐 */

@@ -72,7 +72,7 @@ const SPECS: Record<AssetKind, AssetSpec> = {
       executionMode: 'string', searchKeywords: 'json', instructions: 'string', planSteps: 'json', usageNotes: 'string', packageBlob: 'json',
       traceEvaluation: 'json', updatedBy: 'string', createdAt: 'string', updatedAt: 'string',
     },
-    detailKeys: ['cases', 'caseAttachments', 'envInfo', 'securityScan', 'hubTags', 'sourceLabel', 'versionDownloads'],
+    detailKeys: ['cases', 'caseAttachments', 'envInfo', 'securityScan', 'hubTags', 'sourceLabel', 'versionDownloads', 'contentUpdatedAt'],
   },
   agent: {
     model: 'agent',
@@ -188,6 +188,9 @@ function toColumns(kind: AssetKind, raw: unknown, specials: readonly string[]): 
     } else if (spec.detailKeys?.includes(key)) {
       if (key === 'sourceLabel' && value !== null && typeof value !== 'string') {
         invalid(kind, id, 'sourceLabel_must_be_string');
+      }
+      if (key === 'contentUpdatedAt' && value !== null && typeof value !== 'string') {
+        invalid(kind, id, 'contentUpdatedAt_must_be_string');
       }
       if (key === 'versionDownloads' && value !== null) {
         const settings = versionDownloadsFrom(id, value);
@@ -563,7 +566,11 @@ export async function replaceAssets(db: Db, kind: AssetKind, items: unknown[]): 
 
 /** 新建一条并排到最前。id 已存在时 409。调用方负责放进事务。 */
 export async function createAsset(db: Db, kind: AssetKind, raw: unknown): Promise<JsonRecord> {
-  const prepared = prepareOne(kind, raw, 0, new Set());
+  const input =
+    kind === 'skill' && isRecord(raw) && (typeof raw.createdAt !== 'string' || !raw.createdAt.trim())
+      ? { ...raw, createdAt: new Date().toISOString() }
+      : raw;
+  const prepared = prepareOne(kind, input, 0, new Set());
   const model = delegate(db, kind);
   if (await model.findUnique({ where: { id: prepared.id } })) throw new ConflictException('catalog_id_exists');
   await model.updateMany({ data: { position: { increment: 1 } } });
@@ -593,7 +600,14 @@ export async function updateAsset(db: Db, kind: AssetKind, id: string, raw: unkn
   }
   const checkSkillRevision = kind === 'skill' && (expected !== undefined || record.expectedUpdatedAt === null);
   const where = checkSkillRevision ? { id, sourceUpdatedAt: expected ?? null } : { id };
-  const { expectedUpdatedAt: _expectedUpdatedAt, ...body } = record;
+  const { expectedUpdatedAt: _expectedUpdatedAt, ...rawBody } = record;
+  const body =
+    kind === 'skill' &&
+    typeof current.sourceCreatedAt === 'string' &&
+    current.sourceCreatedAt.trim() !== '' &&
+    (typeof rawBody.createdAt !== 'string' || !rawBody.createdAt.trim())
+      ? { ...rawBody, createdAt: current.sourceCreatedAt }
+      : rawBody;
   const prepared = prepareOne(kind, body, current.position as number, new Set());
   let row: JsonRecord;
   try {

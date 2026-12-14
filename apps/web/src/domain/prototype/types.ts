@@ -312,6 +312,8 @@ export interface PrototypeSkillSeed extends AssetOwnershipFields {
   traceEvaluation?: SkillEvaluationReport;
   /** 审计时间戳（ISO 日期或 YYYY-MM-DD） */
   createdAt?: string;
+  /** 技能包或案例附件最近一次更新的时间（ISO），用于 Skill 卡片 NEW 标签判断。 */
+  contentUpdatedAt?: string;
   updatedAt?: string;
   updatedBy?: string;
 }

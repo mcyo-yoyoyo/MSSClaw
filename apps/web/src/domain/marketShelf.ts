@@ -126,6 +126,8 @@ export type MarketShelfCard = {
   executionTrust?: ExecutionTrustTier;
   /** 资产业务时间（ISO 日期或 YYYY-MM-DD），用于 NEW 标签与更新时间排序。 */
   createdAt?: string;
+  /** Skill 技能包或案例附件最近一次更新时间（ISO），专用于 Skill 卡片 NEW 标签判断。 */
+  contentUpdatedAt?: string;
   updatedAt?: string;
   primaryAction: MarketPrimaryAction;
   /** 外部目录：海外 / 国内 */

@@ -111,6 +111,8 @@ function skillCard(skill: PrototypeSkillSeed, ctx: HomeChannelCardContext): Mark
     scenarioId: scenarioId ?? undefined,
     ownerDeptIds: skill.ownerDeptIds,
     ownerRegionId: skill.ownerRegionId,
+    createdAt: skill.createdAt,
+    contentUpdatedAt: skill.contentUpdatedAt,
     updatedAt: skill.updatedAt,
   };
 }

@@ -13,7 +13,7 @@ import {
   type MarketShelfCard as MarketShelfCardModel,
 } from '@/domain/marketShelf';
 import { EXECUTION_TRUST_META } from '@/domain/executionTrust';
-import { isNewAsset } from '@/domain/contentBadges';
+import { isNewAsset, isNewSkillCard } from '@/domain/contentBadges';
 import { downloadSkillFile } from '@/domain/skillExport';
 import { requireLogin } from '@/stores/authGateStore';
 import { useContentEngagementStore } from '@/stores/contentEngagementStore';
@@ -78,8 +78,13 @@ export function MarketShelfCard({
   const assetType =
     card.assetType ??
     (card.kind === 'external' || card.kind === 'internal' ? ('tool' as const) : undefined);
-  const showNew = card.kind === 'projects' &&
-    (assetType === 'skill' || assetType === 'agent') && isNewAsset(card);
+  const showNew =
+    card.kind === 'projects' &&
+    (assetType === 'skill'
+      ? isNewSkillCard(card)
+      : assetType === 'agent' && isNewAsset(card));
+  const newBadgeLabel =
+    assetType === 'skill' ? '最近 14 天内创建或更新技能包/案例文件' : '最近 14 天内创建或更新';
 
   const regionTone =
     card.kind === 'external' && card.region === 'overseas'
@@ -177,8 +182,8 @@ export function MarketShelfCard({
         <div className="absolute -right-1 -top-1 z-10 flex gap-1">
           {showNew ? (
             <span
-              aria-label="最近 14 天内创建或更新"
-              title="最近 14 天内创建或更新"
+              aria-label={newBadgeLabel}
+              title={newBadgeLabel}
               className="inline-flex items-center rounded-md bg-gradient-to-br from-blue-600 to-blue-500 px-1.5 py-[3px] text-[9px] font-extrabold tracking-[0.08em] text-white shadow-[0_4px_10px_-3px_rgba(37,99,235,0.55)] ring-1 ring-white/70"
             >
               NEW
