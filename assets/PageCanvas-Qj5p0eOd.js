@@ -1,0 +1,1 @@
+import{j as n}from"./vendor-react-BnE8BRZh.js";import{a0 as o}from"./artifact-T6ZQEymi.js";function m({children:a,className:s,as:r="div"}){return n.jsx(r,{className:o("page-canvas",s),children:a})}export{m as P};
